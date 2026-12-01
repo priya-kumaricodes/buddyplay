@@ -1,0 +1,17 @@
+{
+  "name": "play-with-friend",
+  "private": true,
+  "version": "2.0.0",
+  "description": "Play with Friend — private 2-player Ludo / Snakes & Ladders (static site, no server)",
+  "scripts": {
+    "build:vendor": "esbuild vendor-entry.js --bundle --minify --format=iife --outfile=vendor.js"
+  },
+  "dependencies": {
+    "@noble/curves": "2.5.2",
+    "@noble/post-quantum": "0.8.1",
+    "peerjs": "1.5.4"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  }
+}
