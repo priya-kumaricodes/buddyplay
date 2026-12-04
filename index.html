@@ -53,3 +53,59 @@
         <button type="button" class="game-choice" data-game-type="snakes">
           <span class="gc-icon">🐍</span>
           <span><strong>Snakes &amp; Ladders</strong><small>Classic 100-cell board (like your photo) • 1 token each • Snake bite = you face Truth/Dare • Ladder climb = opponent faces Truth/Dare • Exact roll to reach 100</small></span>
+        </button>
+      </div>
+      <p style="color:var(--muted);font-size:12.5px;margin:10px 0 0">In an online room, the game the host picks is the game both players play — the guest learns it after approval.</p>
+    </div>
+
+    <div class="lobby-grid">
+      <!-- HOST -->
+      <div class="card">
+        <h3>👑 Create Room <span style="color:#fbbf24;font-size:13px">YOU ARE HOST / ADMIN</span></h3>
+        <p class="sub">Create a secret room, then share the private invite link with your friend on a separate personal chat. The link itself is the key — there is no short code or PIN any more. Nobody enters until you compare safety emojis and approve them below.</p>
+        <div class="field">
+          <label for="hostName">Your name (Host / Player 1)</label>
+          <input class="input" id="hostName" maxlength="24" placeholder="e.g. Anurag" autocomplete="name">
+        </div>
+        <div class="field">
+          <label>Choose your colour (your friend will pick a different one)</label>
+          <div class="color-row" id="hostColorChoices"></div>
+        </div>
+        <button class="primary-btn full" id="createRoomBtn" type="button">Create Private Room</button>
+
+        <div id="hostWaitingPanel" class="hidden">
+          <div class="status-box" style="margin-top:16px">
+            <div style="text-align:center;color:var(--muted);font-size:12px;font-weight:800;letter-spacing:1px">YOUR PRIVATE INVITE LINK — SHARE WITH NO ONE ELSE</div>
+            <div class="link-box" id="shareLinkText">Your invite link will appear here…</div>
+            <div class="row" style="margin-top:10px">
+              <button class="primary-btn btn-auto" id="copyInviteBtn" type="button">📤 Copy Invite Message</button>
+              <button class="ghost-btn btn-auto" id="copyLinkBtn" type="button">Copy Link</button>
+            </div>
+            <p style="margin:12px 0 0;font-size:13px">🔐 This link contains a secret key (after the #). Share it only with your friend in a private chat. Even with the link, nobody joins until you compare the safety emojis and approve them below.</p>
+          </div>
+
+          <div class="status-box" id="hostStatusText"><span class="spinner"></span>Waiting for your friend to join…</div>
+
+          <div class="status-box pending-join hidden" id="pendingJoinPanel">
+            <strong style="font-size:16px">🛡️ Admin Portal — Join Request</strong>
+            <p style="margin:8px 0 4px"><strong id="pendingGuestName">Player</strong> wants to enter your room.</p>
+            <p style="margin:10px 0 6px;font-size:13.5px">🔢 Compare the 4 safety emojis with your friend (read them out loud or meet in person). Both phones must show the exact same 4 emojis:</p>
+            <div class="safety-code" id="pendingSafetyCode">🔒🔒🔒🔒</div>
+            <label style="display:flex;gap:8px;align-items:flex-start;margin:12px 0;font-size:13.5px"><input type="checkbox" id="safetyConfirmChk" style="margin-top:3px"> <span>We compared the safety emojis on both phones and they match.</span></label>
+            <div class="row">
+              <button class="success-btn" id="approveGuestBtn" type="button" disabled>✅ Approve Player</button>
+              <button class="danger-btn" id="rejectGuestBtn" type="button">⛔ Reject</button>
+            </div>
+          </div>
+
+          <div class="row" style="margin-top:14px">
+            <button class="success-btn" id="startOnlineGameBtn" type="button" disabled>🎲 Start Game (waiting…)</button>
+            <button class="danger-btn btn-auto" id="cancelRoomBtn" type="button">Cancel Room</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- GUEST -->
+      <div class="card">
+        <h3>🔗 Join a Room</h3>
+        <p class="sub">Open the invite link your friend sent you (it works best when you tap the link directly). Or paste the full link below. Your name goes to the host only after a secure handshake, and the host must still approve you. Until then, you cannot see the game or chat.</p>
