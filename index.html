@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Play with Friend — Online Ludo • Truth or Dare</title>
+<meta name="description" content="A private 2-player online Ludo game with dare challenges, chat, snakes and ladders, and fair dice. No download needed.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%B2%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <div class="logo">🎲</div>
+      <div>
+        <h1>Play with Friend</h1>
+        <p>Online Ludo • Truth or Dare • Chat • Snakes &amp; Ladders</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span class="badge">🔐 <strong>Private Room</strong></span>
+      <span class="badge">⚖️ <strong>Fair Dice</strong></span>
+      <button class="icon-btn" id="soundToggleBtn" type="button" title="Toggle sound effects">🔊 Sound</button>
+      <button class="icon-btn" id="musicToggleBtn" type="button" title="Toggle background music">🎵 Music</button>
+      <button class="icon-btn" id="helpBtn" type="button">? Rules</button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <!-- ===================== LOBBY ===================== -->
+  <section id="lobbyScreen">
+    <div class="hero">
+      <h2>Play Ludo.<br><span class="gradient-text">Truth or Dare. Have Fun.</span></h2>
+      <p>Host a private room, share the link with your friend, and approve them from your Admin Portal before the game starts. No app download — it runs in the browser. When your token is captured or reaches HOME, the other player faces a Truth or Dare!</p>
+      <div class="hero-chips">
+        <span class="badge">⚔️ Capture = Truth/Dare for victim</span>
+        <span class="badge">🏠 Token HOME = Truth/Dare for opponent</span>
+        <span class="badge">🎲 Classic Ludo &nbsp;•&nbsp; 🐍 Snakes &amp; Ladders — 2 separate games</span>
+        <span class="badge">💬 Live chat while playing</span>
+      </div>
+    </div>
+
+    <div class="card section" style="margin-top:20px">
+      <h3>🎮 Choose Your Game</h3>
+      <p class="sub">Two separate classic games with completely different boards and rules. Classic Ludo has no snakes or ladders at all, and Snakes &amp; Ladders uses its own 1–100 board.</p>
+      <div class="game-choice-grid">
+        <button type="button" class="game-choice selected" data-game-type="ludo">
+          <span class="gc-icon">🎲</span>
+          <span><strong>Classic Ludo</strong><small>4 tokens per player • Roll 6 to come out • Capture or HOME triggers Truth/Dare • No snakes, no ladders on this board</small></span>
+        </button>
+        <button type="button" class="game-choice" data-game-type="snakes">
+          <span class="gc-icon">🐍</span>
+          <span><strong>Snakes &amp; Ladders</strong><small>Classic 100-cell board (like your photo) • 1 token each • Snake bite = you face Truth/Dare • Ladder climb = opponent faces Truth/Dare • Exact roll to reach 100</small></span>
