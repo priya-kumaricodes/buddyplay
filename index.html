@@ -109,3 +109,58 @@
       <div class="card">
         <h3>🔗 Join a Room</h3>
         <p class="sub">Open the invite link your friend sent you (it works best when you tap the link directly). Or paste the full link below. Your name goes to the host only after a secure handshake, and the host must still approve you. Until then, you cannot see the game or chat.</p>
+        <div class="field">
+          <label for="guestName">Your name (Player 2)</label>
+          <input class="input" id="guestName" maxlength="24" placeholder="e.g. Ayush" autocomplete="name">
+        </div>
+        <div class="field">
+          <label for="joinLinkInput">Invite link (only needed if you did not open the link directly)</label>
+          <input class="input" id="joinLinkInput" placeholder="Paste the full invite link your friend sent…" autocomplete="off">
+        </div>
+        <div class="field hidden" id="guestColorPanel">
+          <label>🎨 Host approved you — now choose your colour</label>
+          <div class="color-row" id="guestColorChoices"></div>
+          <p style="color:var(--muted);font-size:12.5px;margin:7px 0 0" id="guestColorHint">Pick any colour except the host’s.</p>
+        </div>
+        <div class="status-box hidden" id="guestSafetyBox">
+          <div style="text-align:center;color:var(--muted);font-size:12px;font-weight:800;letter-spacing:1px">YOUR SAFETY EMOJIS</div>
+          <div class="safety-code" id="guestSafetyCode">🔒🔒🔒🔒</div>
+          <p style="margin:6px 0 0;font-size:13px">Read these 4 emojis to the host. The host will only approve you if both phones show the same emojis.</p>
+        </div>
+        <button class="primary-btn full" id="joinRoomBtn" type="button">Request to Join Room</button>
+        <div class="status-box" id="guestStatusText">No room joined yet. Open your friend’s invite link, add your name, and tap join.</div>
+        <div class="status-box">🌐 <strong>Online needs internet on both phones.</strong> Both players must keep this tab open. Messages are end-to-end encrypted between the two phones — game chat is not stored on any server.</div>
+      </div>
+    </div>
+
+    <!-- QUICK MODES -->
+    <div class="card mode-card">
+      <h3>⚡ Quick Modes — No Waiting</h3>
+      <p class="sub">Try the game instantly in this browser, or play pass-and-play with a friend on the same device.</p>
+      <div class="mode-grid">
+        <div class="mini-card">
+          <div class="field">
+            <label for="soloName">Your name</label>
+            <input class="input" id="soloName" maxlength="24" placeholder="e.g. Anurag">
+          </div>
+          <div class="field" style="margin-bottom:8px">
+            <label>Your colour (bot will choose another)</label>
+            <div class="color-row" id="botColorChoices"></div>
+          </div>
+          <p>🤖 Play against a simple bot. Perfect to learn the Truth/Dare and snake/ladder rules before inviting your friend.</p>
+          <button class="primary-btn full" id="playBotBtn" type="button">🤖 Play vs Bot</button>
+        </div>
+        <div class="mini-card">
+          <div class="field">
+            <label for="localP2Name">Player 2 name (same device)</label>
+            <input class="input" id="localP2Name" maxlength="24" placeholder="e.g. Ayush">
+          </div>
+          <div class="field" style="margin-bottom:8px">
+            <label>Player 1 colour</label>
+            <div class="color-row" id="localP1ColorChoices"></div>
+          </div>
+          <div class="field" style="margin-bottom:8px">
+            <label>Player 2 colour (must be different)</label>
+            <div class="color-row" id="localP2ColorChoices"></div>
+          </div>
+          <p>📱 Pass &amp; Play: both players take turns on this phone. Truth/Dare confirmations happen face-to-face.</p>
