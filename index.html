@@ -276,3 +276,58 @@
         <div class="player-banner" id="bottomPlayerBar"></div>
       </div>
 
+      <aside class="sidebar">
+        <div class="dice-panel">
+          <div class="turn-info">
+            <h3 id="turnTitle">Your turn</h3>
+            <p id="gameHint" aria-live="polite">Tap ROLL DICE to begin.</p>
+          </div>
+          <div class="dice-wrap">
+            <div class="dice-scene" id="diceScene"><div class="dice-cube" id="diceEl" data-color="classic" aria-label="Dice"></div></div>
+            <label class="dice-color-label">Dice colour
+              <select id="diceColorSelect" class="dice-color-select">
+                <option value="classic">Classic</option>
+                <option value="red">Red</option>
+                <option value="blue">Blue</option>
+                <option value="gold">Gold</option>
+                <option value="purple">Purple</option>
+                <option value="neon">Neon</option>
+              </select>
+            </label>
+          </div>
+          <div class="dice-controls">
+            <button class="primary-btn roll-btn" id="rollBtn" type="button">🎲 ROLL DICE</button>
+            <button class="ghost-btn undo-btn" id="undoBtn" type="button" disabled title="Undo the last roll — only if both players agree">↩️ Undo Last Roll</button>
+          </div>
+        </div>
+
+        <div class="score-cards" id="scoreCards"></div>
+        <div class="tabs">
+          <button class="tab-btn active" data-tab="chatPanel" type="button">💬 Chat <span class="tab-badge hidden" id="chatBadge">0</span></button>
+          <button class="tab-btn" data-tab="darePanel" type="button">🎭 Truth/Dare</button>
+          <button class="tab-btn" data-tab="adminPanel" type="button">🛡️ Admin</button>
+        </div>
+
+        <div class="tab-panel" id="chatPanel">
+          <div class="chat-messages" id="chatMessages"></div>
+          <form class="chat-form" id="chatForm">
+            <input class="input" id="chatInput" maxlength="500" placeholder="Type a message…" autocomplete="off">
+            <button class="primary-btn btn-auto" type="submit">Send</button>
+          </form>
+          <p style="color:var(--muted2);font-size:12px;line-height:1.5;margin:10px 0 0">Chat goes only to your opponent’s phone during online play. No server history is saved.</p>
+        </div>
+
+        <div class="tab-panel hidden" id="darePanel">
+          <div class="dare-editor" style="grid-template-columns:1fr 118px auto">
+            <input class="input" id="newDareTextGame" maxlength="220" placeholder="Add a Truth or Dare mid-game…">
+            <select class="input" id="newDareKindGame">
+              <option value="dare">🎯 Dare</option>
+              <option value="truth">🤐 Truth</option>
+            </select>
+            <button class="primary-btn btn-auto" id="addDareBtnGame" type="button">+ Add</button>
+          </div>
+          <div class="dare-list" id="dareListGame" style="max-height:260px"></div>
+          <h4 style="margin:18px 0 8px">✅ Completed / Skipped Challenges</h4>
+          <div class="log-list" id="dareHistoryList"><div class="log-item">No challenges completed yet. Capture a token or reach HOME to trigger the first Truth or Dare!</div></div>
+        </div>
+
