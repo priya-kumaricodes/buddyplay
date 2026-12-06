@@ -164,3 +164,59 @@
             <div class="color-row" id="localP2ColorChoices"></div>
           </div>
           <p>📱 Pass &amp; Play: both players take turns on this phone. Truth/Dare confirmations happen face-to-face.</p>
+          <button class="ghost-btn full" id="playLocalBtn" type="button">📱 Pass &amp; Play (2 Players)</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- DARE LIBRARY -->
+    <div class="card section">
+      <h3>🎭 Truth or Dare Library — Write Your Own</h3>
+      <p class="sub">There are no ready-made Truths or Dares — you and your friend write your own. Add Truth questions and Dare tasks here; when a token is captured or reaches HOME (or a snake bites / a ladder is climbed), one is picked fairly. If you leave the library empty, the other player writes that challenge on the spot. In an online room, the host’s list is shared with the guest after approval, and both players can add challenges during the game.</p>
+      <div class="dare-editor">
+        <input class="input" id="newDareText" maxlength="220" placeholder="Type a Truth question or a Dare task…">
+        <select class="input" id="newDareKind">
+          <option value="dare">🎯 Dare task</option>
+          <option value="truth">🤐 Truth question</option>
+        </select>
+        <select class="input" id="newDareTag">
+          <option value="fun">Fun</option>
+          <option value="truth">Truth</option>
+          <option value="silly">Silly</option>
+          <option value="fitness">Fitness</option>
+        </select>
+        <button class="primary-btn" id="addDareBtnLobby" type="button">+ Add</button>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button class="ghost-btn btn-auto" id="resetDaresBtnLobby" type="button">🗑 Clear All Challenges</button>
+        <span class="badge" style="flex:0 0 auto"><span id="dareCountLobby">0</span> challenges in library</span>
+      </div>
+      <div class="dare-list" id="dareListLobby"></div>
+    </div>
+
+    <div class="info-grid">
+      <div class="info-card">
+        <div class="ico">🔐</div>
+        <h4>Private &amp; Encrypted Play</h4>
+        <p>Rooms are never listed anywhere. Gameplay and chat travel directly between the two phones over encrypted WebRTC. The website code itself is public on Vercel, but your room, chat and dares are not stored on any server.</p>
+      </div>
+      <div class="info-card">
+        <div class="ico">🛡️</div>
+        <h4>Admin Approval</h4>
+        <p>Even if a third person opens your link, they only see a waiting screen. You, as host, must tap <strong>Approve</strong> in the Admin Portal. Wrong PIN is auto-rejected.</p>
+      </div>
+      <div class="info-card">
+        <div class="ico">⚖️</div>
+        <h4>100% Fair Dice</h4>
+        <p>Before the game, both phones secretly contribute random seeds and exchange locked hashes. The dice sequence is mathematically fixed — neither player can change a roll after seeing the other’s number.</p>
+      </div>
+      <div class="info-card">
+        <div class="ico">🐍</div>
+        <h4>Snakes &amp; Ladders</h4>
+        <p>Ye Ludo me mix nahi hai — ye apna alag classic 1–100 game hai. Ladder par upar chadho, snake par neeche slide ho jao, aur exact roll se 100 tak pahuncho!</p>
+      </div>
+    </div>
+
+    <p class="footer-note">Tip: Host creates the room → shares the private invite link → friend opens it → both compare the 4 safety emojis → host approves → play. Keep the tab open during the game.<br>Play with Friend — made for two-player fun. Play responsibly and keep dares safe &amp; friendly.</p>
+
+    <div class="card section" style="margin-top:20px">
