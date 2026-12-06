@@ -220,3 +220,59 @@
     <p class="footer-note">Tip: Host creates the room → shares the private invite link → friend opens it → both compare the 4 safety emojis → host approves → play. Keep the tab open during the game.<br>Play with Friend — made for two-player fun. Play responsibly and keep dares safe &amp; friendly.</p>
 
     <div class="card section" style="margin-top:20px">
+      <h3>🗑️ Your Privacy</h3>
+      <p class="sub">This game stores only two small settings in your browser (dice colour and music on/off). No account, no tracking, and nothing is uploaded to a server. Tap below to erase everything stored on this device.</p>
+      <button class="danger-btn btn-auto" id="deleteDataBtn" type="button">Delete my data</button>
+    </div>
+  </section>
+
+  <!-- ===================== GAME ===================== -->
+  <section id="gameScreen" class="hidden">
+    <div class="gamebar">
+      <button class="ghost-btn" id="leaveGameBtn" type="button">← Leave Game</button>
+      <span class="badge" id="gameRoomChip">Room: —</span>
+      <span class="badge" id="connStatusText">● Local game</span>
+      <span class="badge" id="fairChipText">Fair Dice ID: —</span>
+      <span style="flex:1"></span>
+      <button class="ghost-btn btn-auto" id="pauseGameBtn" type="button">⏸ Pause</button>
+      <button class="ghost-btn btn-auto" id="adminTabShortcutBtn" type="button">🛡️ Admin</button>
+    </div>
+
+    <div class="game-layout">
+      <div class="board-column">
+        <div class="player-banner" id="topPlayerBar"></div>
+
+        <div class="board-frame">
+          <div class="board-wrap" id="boardWrap">
+            <div id="boardSvgHolder"></div>
+            <div id="snakesBoardHolder" class="hidden"></div>
+            <div class="tokens-layer" id="tokensLayer"></div>
+          </div>
+        </div>
+
+        <div class="legend" id="ludoLegend">
+          <span>★ = Safe square (no capture)</span>
+          <span>Classic Ludo — no snakes/ladders here</span>
+          <span>Roll a 6 to bring a token out</span>
+        </div>
+        <div class="legend hidden" id="snakesLegend">
+          <span>🪜 Ladder = climb up (opponent gets Truth/Dare)</span>
+          <span>🐍 Snake = slide down (you get Truth/Dare)</span>
+          <span>Exact roll needed to reach 100 🏠</span>
+        </div>
+
+        <div class="dare-banner hidden" id="dareBanner">
+          <span style="font-size:24px">🎯</span>
+          <strong id="dareBannerText">Dare pending…</strong>
+          <button class="danger-btn btn-auto" id="reopenDareBtn" type="button">Open Dare</button>
+        </div>
+
+        <div class="paused-banner hidden" id="pausedBanner">
+          <span style="font-size:24px">⏸️</span>
+          <strong id="pausedBannerText">Game is paused by the host.</strong>
+          <button class="success-btn btn-auto hidden" id="resumeGameBtn" type="button">▶ Resume</button>
+        </div>
+
+        <div class="player-banner" id="bottomPlayerBar"></div>
+      </div>
+
