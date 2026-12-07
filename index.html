@@ -331,3 +331,59 @@
           <div class="log-list" id="dareHistoryList"><div class="log-item">No challenges completed yet. Capture a token or reach HOME to trigger the first Truth or Dare!</div></div>
         </div>
 
+        <div class="tab-panel hidden" id="adminPanel">
+          <div id="adminOnlyPanel" class="hidden">
+            <div class="admin-grid">
+              <div class="kv" id="adminRoomInfo">Room: —</div>
+              <div class="kv" id="adminFairInfo">Fair Dice: —</div>
+              <button class="primary-btn" id="copyInviteBtnGame" type="button">📤 Copy Invite Message</button>
+              <button class="ghost-btn" id="adminPauseBtn" type="button">⏸ Pause Game</button>
+              <button class="ghost-btn" id="forcePassBtn" type="button">⏭ Force Pass Turn (if stuck)</button>
+              <button class="danger-btn hidden" id="adminResolveDareBtn" type="button">⚖️ Admin: Resolve Pending Dare</button>
+              <button class="danger-btn" id="kickBtn" type="button">⛔ Kick Opponent &amp; Close Room</button>
+            </div>
+            <div class="kv" style="margin-top:12px">👑 <strong>Host powers:</strong> approve players before joining, pause/resume, force-pass a stuck turn, resolve a stuck dare, or kick. Everything the host does is shown to your opponent.</div>
+          </div>
+          <div id="adminLockedPanel">
+            <div class="kv" style="text-align:center;padding:22px">🔒 <strong>Admin Portal is host-only.</strong><br><br>Only Player 1 (the room creator) can approve players, pause, kick or force actions. You are connected as a guest — your game and chat stay private between you two.</div>
+            <div class="kv" style="margin-top:12px" id="guestFairInfo">Fair Dice ID: —</div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </section>
+</main>
+
+<!-- DARE MODAL -->
+<div class="modal-backdrop" id="dareModal" role="dialog" aria-modal="true" aria-labelledby="dareTitle">
+  <div class="modal-card">
+    <button class="modal-close" id="dareModalCloseBtn" type="button" title="Minimize (you can reopen from the dare banner)">×</button>
+    <div class="tier-chip"><span id="dareTierText">⚔️ CAPTURE DARE</span></div>
+    <div class="dare-icon" id="dareIcon">🎯</div>
+    <h2 class="dare-title" id="dareTitle">Dare Time!</h2>
+    <p class="dare-reason" id="dareReason">—</p>
+    <div class="dare-text" id="dareTextEl">—</div>
+    <div id="customChallengeRow" class="hidden" style="margin-bottom:12px">
+      <p style="color:#fde68a;font-weight:800;margin:0 0 9px;text-align:center">✍️ Library khali hai — challenger khud likhega!</p>
+      <div class="row">
+        <select class="input btn-auto" id="customChallengeKind" style="flex:0 0 128px">
+          <option value="dare">🎯 Dare</option>
+          <option value="truth">🤐 Truth</option>
+        </select>
+        <input class="input" id="customChallengeInput" maxlength="220" placeholder="Write your Truth or Dare here…">
+        <button class="primary-btn btn-auto" id="setChallengeBtn" type="button">Set Challenge</button>
+      </div>
+    </div>
+    <p class="dare-status" id="dareStatusText">—</p>
+    <div class="dare-actions">
+      <button class="success-btn full-span" id="dareDoneBtn" type="button">✅ I Completed the Dare</button>
+      <button class="ghost-btn" id="dareSkipBtn" type="button">😅 Skip Dare (Shame!)</button>
+      <button class="success-btn hidden" id="dareConfirmBtn" type="button">👍 Confirm — Really Done</button>
+      <button class="danger-btn hidden" id="dareRejectBtn" type="button">👎 Not Done — Again!</button>
+      <button class="ghost-btn full-span hidden" id="dareAdminBtn" type="button">⚖️ Host/Admin: Resolve Dare</button>
+    </div>
+    <p style="text-align:center;color:var(--muted2);font-size:12.5px;line-height:1.55;margin:14px 0 0">The challenged player marks it done, then the opponent confirms. Use chat to negotiate, take a draw break, or demand a re-do. Keep it safe &amp; fun!</p>
+  </div>
+</div>
+
+<!-- UNDO CONSENT MODAL -->
