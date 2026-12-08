@@ -387,3 +387,59 @@
 </div>
 
 <!-- UNDO CONSENT MODAL -->
+<div class="modal-backdrop" id="undoModal" role="dialog" aria-modal="true">
+  <div class="modal-card" style="text-align:center;max-width:520px">
+    <div class="dare-icon">↩️</div>
+    <h2 class="dare-title" style="font-size:26px">Undo Last Roll?</h2>
+    <p class="dare-reason" id="undoDesc">A player wants to undo the last roll.</p>
+    <div class="dare-actions">
+      <button class="success-btn" id="undoAcceptBtn" type="button">✅ Yes, Undo It</button>
+      <button class="danger-btn" id="undoRejectBtn" type="button">⛔ No, Keep Playing</button>
+    </div>
+  </div>
+</div>
+
+<!-- WIN MODAL -->
+<div class="modal-backdrop" id="winModal" role="dialog" aria-modal="true">
+  <div class="modal-card" style="text-align:center">
+    <div class="dare-icon">🏆</div>
+    <h2 class="dare-title" id="winnerTitle">Winner!</h2>
+    <p class="dare-reason" id="winnerSub">All four tokens reached HOME.</p>
+    <div class="win-stats" id="winStats"></div>
+    <div class="dare-text" id="grandDareBox">
+      <div style="font-size:13px;letter-spacing:1px;color:#fde68a;margin-bottom:8px">👑 GRAND TRUTH OR DARE FOR THE LOSER</div>
+      <div id="grandDareText">—</div>
+    </div>
+    <div class="dare-actions" style="margin-top:16px">
+      <button class="primary-btn" id="rematchBtn" type="button">🔄 Rematch (Both Ready)</button>
+      <button class="ghost-btn" id="winCloseBtn" type="button">Close</button>
+      <button class="danger-btn full-span" id="winLeaveBtn" type="button">Leave to Lobby</button>
+    </div>
+    <p id="rematchStatus" style="color:var(--muted);font-size:13px;margin:12px 0 0"></p>
+  </div>
+</div>
+
+<!-- HELP MODAL -->
+<div class="modal-backdrop" id="helpModal">
+  <div class="modal-card">
+    <button class="modal-close" id="closeHelpBtn" type="button">×</button>
+    <h2 style="margin:0 0 4px">🎲 How to Play</h2>
+    <p style="color:var(--muted);margin:0;line-height:1.55">Two separate games! 🎲 Classic Ludo (4 tokens each, first all-HOME wins) and 🐍 Snakes &amp; Ladders (1 token each on the classic 1–100 board, first to exactly 100 wins). Every player picks their own colour.</p>
+    <div class="help-grid">
+      <div class="help-item"><strong>🎲 Roll a 6</strong> to move one token out of base. Rolling 6, capturing, or reaching HOME gives an extra turn. Three 6s in a row cancels your turn. If only ONE token can move, it goes automatically — no need to tap.</div>
+      <div class="help-item"><strong>⚔️ Capture</strong> — land on an opponent’s single token to send it back to base. Safe ★ squares and start squares cannot be captured. Two tokens together form a block you cannot land on.</div>
+      <div class="help-item"><strong>🎭 Truth or Dare on Capture</strong> — the player whose token was cut gets a random Truth question 🤐 or Dare task 🎯. They tap done, then the opponent confirms (or rejects!).</div>
+      <div class="help-item"><strong>🏠 Truth/Dare on HOME</strong> — every time a token reaches HOME, the <em>other</em> player gets a Truth or Dare. Exact roll needed to enter HOME.</div>
+      <div class="help-item"><strong>🐍 Snakes &amp; Ladders (separate game)</strong> — on its own 1–100 board, landing on a snake head slides you down and YOU face a Truth/Dare; climbing a ladder gives your opponent a Truth/Dare. You need an exact roll to reach 100 — overshoot and your token stays put.</div>
+      <div class="help-item"><strong>↩️ Undo</strong> — the Undo button undoes the last roll, but only if BOTH players agree. <strong>🔐 Hosting online</strong> — Host creates a room and shares the private invite link. Guest opens the link, both phones show the same 4 safety emojis, the host compares them and approves, then the guest picks a different colour. The host’s chosen game (Ludo or Snakes) plays on both phones. Both phones must stay on this page.</div>
+    </div>
+    <button class="primary-btn full" id="helpGotItBtn" type="button" style="margin-top:16px">Got it! Let’s Play</button>
+  </div>
+</div>
+
+<div id="toasts"></div>
+
+<script src="vendor.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
