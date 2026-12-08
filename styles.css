@@ -37,3 +37,36 @@ button{cursor:pointer}
 .icon-btn,.ghost-btn,.primary-btn,.danger-btn,.success-btn{
   border:1px solid var(--line);border-radius:14px;padding:10px 14px;color:#fff;background:rgba(255,255,255,.09);
   transition:transform .15s ease, filter .15s ease, background .15s ease; font-weight:700;
+}
+.icon-btn:hover,.ghost-btn:hover{transform:translateY(-1px);background:rgba(255,255,255,.16)}
+.primary-btn{background:linear-gradient(135deg,var(--violet),var(--pink));border-color:transparent;box-shadow:0 12px 30px rgba(236,72,153,.28)}
+.primary-btn:hover{filter:brightness(1.08);transform:translateY(-1px)}
+.success-btn{background:linear-gradient(135deg,#16a34a,#22c55e);border-color:transparent}
+.danger-btn{background:linear-gradient(135deg,#dc2626,#f97316);border-color:transparent}
+.primary-btn:disabled,.success-btn:disabled,.danger-btn:disabled,.ghost-btn:disabled{opacity:.45;cursor:not-allowed;transform:none;filter:grayscale(.2)}
+main{max-width:1280px;margin:auto;padding:22px 18px 46px}
+.hero{text-align:center;padding:18px 8px 8px}
+.hero h2{margin:0;font-size:clamp(32px,5vw,58px);line-height:1.03;letter-spacing:-.5px}
+.gradient-text{background:linear-gradient(90deg,#fda4af,#fbbf24,#86efac,#93c5fd);-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero p{max-width:760px;margin:14px auto 0;color:var(--muted);font-size:16px;line-height:1.6}
+.hero-chips{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:16px}
+.lobby-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:24px}
+.card{
+  background:linear-gradient(180deg,rgba(255,255,255,.11),rgba(255,255,255,.06));
+  border:1px solid var(--line);border-radius:var(--radius);padding:22px;box-shadow:var(--shadow);
+}
+.card h3{margin:0 0 6px;font-size:21px}
+.card .sub{color:var(--muted);line-height:1.5;margin:0 0 16px;font-size:14px}
+.field{margin-bottom:12px}
+.field label{display:block;font-size:13px;font-weight:700;color:var(--muted);margin-bottom:6px}
+.input,select.input{
+  width:100%;padding:13px 14px;border-radius:14px;border:1px solid var(--line);background:rgba(2,6,23,.42);
+  color:#fff;outline:none;
+}
+.input:focus{border-color:#f472b6;box-shadow:0 0 0 3px rgba(236,72,153,.22)}
+.input::placeholder{color:#64748b}
+select.input option{color:#111}
+.full{width:100%}
+.status-box{
+  margin-top:14px;padding:13px 14px;border-radius:14px;background:rgba(2,6,23,.35);border:1px dashed rgba(255,255,255,.22);
+  color:var(--muted);font-size:14px;line-height:1.55;
