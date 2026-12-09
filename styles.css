@@ -70,3 +70,71 @@ select.input option{color:#111}
 .status-box{
   margin-top:14px;padding:13px 14px;border-radius:14px;background:rgba(2,6,23,.35);border:1px dashed rgba(255,255,255,.22);
   color:var(--muted);font-size:14px;line-height:1.55;
+}
+.status-box strong{color:#fff}
+.spinner{display:inline-block;width:16px;height:16px;border:2px solid rgba(255,255,255,.3);border-top-color:#fff;border-radius:50%;animation:spin .8s linear infinite;vertical-align:-3px;margin-right:7px}
+@keyframes spin{to{transform:rotate(360deg)}}
+.room-code{
+  font-size:34px;letter-spacing:5px;font-weight:900;text-align:center;padding:14px;border-radius:16px;
+  background:linear-gradient(135deg,rgba(245,158,11,.22),rgba(236,72,153,.18));border:1px solid rgba(251,191,36,.45);color:#fde68a;
+}
+.link-box{word-break:break-all;background:rgba(2,6,23,.45);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:13px;color:#bfdbfe;margin-top:10px}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+.row>*{flex:1}
+.row .btn-auto{flex:0 0 auto}
+.pending-join{border-color:rgba(251,191,36,.65)!important;background:linear-gradient(180deg,rgba(245,158,11,.18),rgba(2,6,23,.35))!important;animation:pulseBorder 1.3s ease-in-out infinite}
+@keyframes pulseBorder{0%,100%{box-shadow:0 0 0 0 rgba(251,191,36,.0)}50%{box-shadow:0 0 0 6px rgba(251,191,36,.14)}}
+.mode-card{margin-top:18px}
+.mode-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.mini-card{border:1px solid var(--line);background:rgba(2,6,23,.32);border-radius:18px;padding:16px}
+.mini-card h4{margin:0 0 6px}
+.mini-card p{color:var(--muted);font-size:13px;line-height:1.5;margin:0 0 12px}
+.section{margin-top:18px}
+.dare-editor{display:grid;grid-template-columns:1fr 132px 118px auto;gap:10px}
+.dare-list{display:flex;flex-direction:column;gap:8px;margin-top:14px;max-height:340px;overflow:auto;padding-right:4px}
+.dare-item{display:flex;gap:10px;align-items:center;background:rgba(2,6,23,.36);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
+.dare-item .txt{flex:1;line-height:1.4;font-size:14px}
+.tag{font-size:11px;font-weight:900;letter-spacing:.4px;text-transform:uppercase;padding:5px 8px;border-radius:999px;background:rgba(124,58,237,.28);border:1px solid rgba(167,139,250,.5);color:#ddd6fe;white-space:nowrap}
+.tag.fun{background:rgba(236,72,153,.22);border-color:rgba(244,114,182,.5);color:#fbcfe8}
+.tag.truth{background:rgba(59,130,246,.22);border-color:rgba(147,197,253,.5);color:#bfdbfe}
+.tag.silly{background:rgba(245,158,11,.2);border-color:rgba(251,191,36,.5);color:#fde68a}
+.tag.fitness{background:rgba(34,197,94,.2);border-color:rgba(134,239,172,.5);color:#bbf7d0}
+.tag.kind-truth{background:rgba(14,165,233,.22);border-color:rgba(125,211,252,.55);color:#bae6fd}
+.tag.kind-dare{background:rgba(236,72,153,.22);border-color:rgba(244,114,182,.5);color:#fbcfe8}
+.game-choice-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.game-choice{display:flex;gap:13px;align-items:flex-start;text-align:left;padding:17px;border-radius:19px;border:2px solid var(--line);background:rgba(2,6,23,.38);color:#fff;transition:transform .15s ease,border-color .15s ease,box-shadow .15s ease}
+.game-choice:hover{transform:translateY(-2px)}
+.game-choice.selected{border-color:#facc15;box-shadow:0 0 0 4px rgba(250,204,21,.16),0 16px 34px rgba(0,0,0,.35);background:linear-gradient(160deg,rgba(245,158,11,.20),rgba(236,72,153,.12))}
+.game-choice .gc-icon{font-size:34px;line-height:1;flex:0 0 auto}
+.game-choice strong{display:block;font-size:18px;margin-bottom:4px}
+.game-choice small{display:block;color:var(--muted);font-size:12.8px;line-height:1.5}
+.color-row{display:flex;gap:9px;flex-wrap:wrap;align-items:center}
+.color-swatch{width:40px;height:40px;border-radius:50%;border:3px solid rgba(255,255,255,.35);padding:0;position:relative;box-shadow:0 6px 14px rgba(0,0,0,.35);transition:transform .12s ease, box-shadow .12s ease}
+.color-swatch:hover{transform:scale(1.1)}
+.color-swatch.c-red{background:radial-gradient(circle at 32% 28%,#fca5a5,#ef4444 60%,#991b1b)}
+.color-swatch.c-yellow{background:radial-gradient(circle at 32% 28%,#fef08a,#eab308 60%,#a16207)}
+.color-swatch.c-green{background:radial-gradient(circle at 32% 28%,#86efac,#22c55e 60%,#14532d)}
+.color-swatch.c-blue{background:radial-gradient(circle at 32% 28%,#93c5fd,#3b82f6 60%,#1e3a8a)}
+.color-swatch.selected{border-color:#fff;box-shadow:0 0 0 3px #facc15,0 8px 18px rgba(0,0,0,.4);transform:scale(1.12)}
+.color-swatch.selected::after{content:"✓";position:absolute;inset:0;display:grid;place-items:center;color:#fff;font-weight:1000;font-size:17px;text-shadow:0 1px 3px rgba(0,0,0,.6)}
+.color-swatch.taken{opacity:.28;pointer-events:none;filter:grayscale(.6)}
+.color-swatch .cname{position:absolute;left:50%;top:calc(100% + 3px);transform:translateX(-50%);font-size:9.5px;font-weight:800;color:var(--muted);letter-spacing:.3px}
+.color-row.has-labels{padding-bottom:16px}
+.msg.pop{animation:msgPop .5s cubic-bezier(.2,.9,.3,1.2) both}
+@keyframes msgPop{0%{opacity:0;transform:translateY(12px) scale(.9)}60%{opacity:1;transform:translateY(-2px) scale(1.03)}100%{opacity:1;transform:none}}
+.tab-btn.attention{animation:tabWiggle .45s ease-in-out 3}
+@keyframes tabWiggle{0%,100%{transform:none}25%{transform:rotate(-2deg)}75%{transform:rotate(2deg)}}
+.delete-dare{border:1px solid var(--line);background:rgba(255,255,255,.08);color:#fecaca;border-radius:10px;padding:7px 10px;font-weight:900}
+.info-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:18px}
+.info-card{background:linear-gradient(180deg,rgba(255,255,255,.1),rgba(255,255,255,.05));border:1px solid var(--line);border-radius:20px;padding:18px}
+.info-card .ico{font-size:28px;margin-bottom:8px}
+.info-card h4{margin:0 0 7px}
+.info-card p{margin:0;color:var(--muted);font-size:13.5px;line-height:1.55}
+.footer-note{text-align:center;color:var(--muted2);font-size:13px;line-height:1.6;margin-top:22px}
+/* Game layout */
+.gamebar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.game-layout{display:grid;grid-template-columns:minmax(0,1fr) 385px;gap:18px;align-items:start}
+.board-column{min-width:0}
+.player-banner{
+  display:flex;align-items:center;gap:12px;padding:11px 14px;border-radius:18px;margin:10px 0;
+  background:linear-gradient(180deg,rgba(255,255,255,.11),rgba(255,255,255,.055));border:1px solid var(--line);
