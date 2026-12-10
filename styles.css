@@ -138,3 +138,18 @@ select.input option{color:#111}
 .player-banner{
   display:flex;align-items:center;gap:12px;padding:11px 14px;border-radius:18px;margin:10px 0;
   background:linear-gradient(180deg,rgba(255,255,255,.11),rgba(255,255,255,.055));border:1px solid var(--line);
+}
+.player-banner.active{border-color:rgba(251,191,36,.75);box-shadow:0 0 0 3px rgba(251,191,36,.14), var(--shadow)}
+.avatar{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font-weight:1000;font-size:18px;color:#fff;border:3px solid rgba(255,255,255,.85);box-shadow:0 8px 18px rgba(0,0,0,.35);flex:0 0 auto;text-shadow:0 1px 3px rgba(0,0,0,.5)}
+.avatar.red{background:radial-gradient(circle at 32% 28%,#fca5a5,#ef4444 55%,#991b1b)}
+.avatar.yellow{background:radial-gradient(circle at 32% 28%,#fde68a,#eab308 55%,#a16207)}
+.avatar.green{background:radial-gradient(circle at 32% 28%,#86efac,#22c55e 55%,#14532d)}
+.avatar.blue{background:radial-gradient(circle at 32% 28%,#93c5fd,#3b82f6 55%,#1e3a8a)}
+.player-banner .pname{font-weight:900;font-size:16px}
+.player-banner .pmeta{color:var(--muted);font-size:12.5px;margin-top:2px}
+.turn-pill{margin-left:auto;padding:7px 11px;border-radius:999px;font-size:12px;font-weight:900;background:rgba(255,255,255,.1);border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.turn-pill.on{background:linear-gradient(135deg,#f59e0b,#ec4899);color:#fff;border-color:transparent}
+.board-frame{
+  position:relative;max-width:660px;margin:0 auto;padding:12px;border-radius:30px;
+  background:linear-gradient(145deg,rgba(255,255,255,.16),rgba(255,255,255,.05));
+  border:1px solid rgba(255,255,255,.22);box-shadow:0 30px 80px rgba(0,0,0,.55);
