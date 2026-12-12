@@ -334,3 +334,64 @@ select.input option{color:#111}
   .score-cards{grid-template-columns:1fr 1fr}
   main{padding:16px 12px 38px}
   .card{padding:18px}
+}
+/* --- security update additions --- */
+.safety-code{font-size:36px;letter-spacing:8px;text-align:center;padding:12px 6px;background:rgba(255,255,255,.06);border:1px dashed rgba(255,255,255,.25);border-radius:14px}
+.status-box{white-space:pre-line}
+
+/* --- compact layout: board + dice stay on screen together (no scroll hunting) --- */
+/* Board height is capped by viewport height so the dice panel is never pushed below the fold */
+
+@media (max-width:1020px){
+  .game-layout{display:flex;flex-direction:column}
+  .board-column{display:contents}
+  #topPlayerBar{order:1}
+  .board-frame{order:2}
+  .legend{order:3}
+  #dareBanner,#pausedBanner{order:4}
+  .dice-panel{order:5}
+  #bottomPlayerBar{order:6}
+  .sidebar{order:7;width:100%}
+  .tab-panel{height:min(460px,54vh);height:min(460px,54dvh)}
+}
+@media (max-width:760px){
+  .topbar-inner{padding:7px 10px;gap:8px}
+  .logo{width:36px;height:36px;font-size:19px;border-radius:11px}
+  .brand h1{font-size:15px}
+  .top-actions{gap:6px}
+  .top-actions .icon-btn,.top-actions .ghost-btn{padding:7px 9px;font-size:13px;border-radius:11px}
+  main{padding:10px 10px 26px}
+  .gamebar{gap:7px;margin-bottom:8px}
+  .gamebar .ghost-btn{padding:8px 10px;font-size:13px}
+  .gamebar .badge{font-size:11px;padding:5px 8px}
+  #fairChipText,#connStatusText,#gameRoomChip{display:none}
+  .player-banner{padding:7px 10px;margin:5px 0;gap:9px;border-radius:14px}
+  .player-banner .avatar{width:36px;height:36px;font-size:15px;border-width:2px}
+  .player-banner .pname{font-size:14px}
+  .player-banner .pmeta{font-size:11px}
+  .turn-pill{font-size:10.5px;padding:5px 8px}
+  #bottomPlayerBar{display:none}
+  .legend{display:none}
+  .board-frame{padding:8px;border-radius:22px}
+  .board-wrap{border-radius:14px}
+  .dice-panel{margin-top:9px;padding:10px 12px;gap:10px;position:sticky;bottom:9px;z-index:45;background:linear-gradient(180deg,rgba(40,30,76,.97),rgba(25,18,54,.97))}
+  .turn-info h3{font-size:16px}
+  .turn-info p{display:none}
+  .dice-scene{width:62px;height:62px}
+  .dice-cube{width:50px;height:50px}
+  .dice-face{border-radius:11px;padding:7px}
+  .dice-face.f1{transform:translateZ(25px)}
+  .dice-face.f6{transform:rotateY(180deg) translateZ(25px)}
+  .dice-face.f3{transform:rotateY(90deg) translateZ(25px)}
+  .dice-face.f2{transform:rotateY(-90deg) translateZ(25px)}
+  .dice-face.f5{transform:rotateX(90deg) translateZ(25px)}
+  .dice-face.f4{transform:rotateX(-90deg) translateZ(25px)}
+  .dice-face .pip{width:9px;height:9px}
+  .dice-color-label{font-size:10.5px}
+  .roll-btn{font-size:15px!important;padding:12px 14px!important;min-width:0}
+  .undo-btn{font-size:12px;padding:8px 10px}
+  .score-cards{padding:10px;gap:8px}
+  .score-card{padding:9px}
+  .tab-panel{padding:10px;height:min(430px,52vh);height:min(430px,52dvh)}
+  .chat-form{margin-top:9px}
+  .msg{font-size:13.5px;padding:8px 10px}
