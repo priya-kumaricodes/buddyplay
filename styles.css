@@ -395,3 +395,19 @@ select.input option{color:#111}
   .tab-panel{padding:10px;height:min(430px,52vh);height:min(430px,52dvh)}
   .chat-form{margin-top:9px}
   .msg{font-size:13.5px;padding:8px 10px}
+}
+
+/* --- layout v2: original board size, legends gone, minimal dice --- */
+.legend{display:none!important}
+.turn-info{display:none!important}
+#rollBtn{display:none!important}
+.dice-panel{justify-content:space-between}
+.dice-wrap{flex-direction:row;align-items:center}
+.dice-scene{cursor:pointer}
+.dice-scene.roll-ready{animation:diceReadyPulse 1.15s ease-in-out infinite}
+@keyframes diceReadyPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.08)}}
+@media (min-width:1021px){
+  .board-frame{margin:0}
+  #topPlayerBar,#bottomPlayerBar{max-width:684px}
+  .tab-panel{height:440px}
+  .dice-panel{margin:12px}
