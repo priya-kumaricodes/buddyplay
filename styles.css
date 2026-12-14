@@ -411,3 +411,23 @@ select.input option{color:#111}
   #topPlayerBar,#bottomPlayerBar{max-width:684px}
   .tab-panel{height:440px}
   .dice-panel{margin:12px}
+}
+@media (max-width:760px){
+  .score-cards{display:none}
+  .dice-panel{margin:10px 10px 0}
+}
+/* --- layout v2 fix: full-width board in single-column mode; short phones fit --- */
+@media (max-width:1020px){
+  .board-frame{margin:0}
+}
+@media (max-width:760px) and (max-height:720px){
+  .board-frame{max-width:min(100%, calc(100vh - 355px));max-width:min(100%, calc(100dvh - 355px))}
+}
+@media (max-width:1020px){
+  .game-layout{align-items:stretch}
+}
+@media (min-width:1021px){
+  .dice-panel{flex-direction:column;align-items:stretch;gap:10px}
+  .dice-wrap{justify-content:center}
+  .undo-btn{width:100%}
+}
