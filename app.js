@@ -357,3 +357,157 @@ function buildSnakesSVG(){
     s+=`<line x1="${tx2}" y1="${ty2}" x2="${tx2-dirx*5-px*4}" y2="${ty2-diry*5-py*4}" stroke="#ef4444" stroke-width="2" stroke-linecap="round"/>`;
   });
   return `<svg viewBox="0 0 600 600" width="100%" height="100%" aria-label="Snakes and Ladders board">${s}</svg>`;
+}
+
+/* ---------------- Dare pool ---------------- */
+function defaultDarePool(){ return []; } // khali library — players khud likhenge
+let darePool=defaultDarePool();
+const DARE_TAGS=['fun','truth','silly','fitness'];
+function sanitizeDare(d){
+  if(!d||typeof d!=='object') return null;
+  const text=String(d.text||'').replace(/\s+/g,' ').trim().slice(0,220);
+  if(!text) return null;
+  const kind=d.kind==='truth'?'truth':'dare';
+  let tag=DARE_TAGS.includes(d.tag)?d.tag:(kind==='truth'?'truth':'fun');
+  let id=String(d.id||('u'+Date.now().toString(36)+Math.floor(Math.random()*9999))).slice(0,40);
+  return {id,text,tag,kind};
+}
+function renderDareLists(){
+  const build=el=>{
+    if(!el) return;
+    el.textContent='';
+    darePool.forEach(d=>{
+      const item=mkEl('div','dare-item');
+      item.appendChild(mkEl('span','tag kind-'+(d.kind==='truth'?'truth':'dare'), d.kind==='truth'?'🤐 TRUTH':'🎯 DARE'));
+      item.appendChild(mkEl('span','tag', String(d.tag||'fun')));
+      item.appendChild(mkEl('span','txt', String(d.text||'')));
+      const del=mkEl('button','delete-dare','✕'); del.type='button'; del.dataset.deleteDare=d.id; del.title='Delete challenge';
+      item.appendChild(del);
+      el.appendChild(item);
+    });
+  };
+  build($('dareListLobby')); build($('dareListGame'));
+  const cl=$('dareCountLobby'); if(cl) cl.textContent=darePool.length;
+}
+function addDareLocal(text,tag,kind){
+  const d=sanitizeDare({text,tag,kind:kind||'dare',id:'u'+Date.now().toString(36)+Math.floor(Math.random()*99999)});
+  if(!d) return null;
+  if(darePool.length>=60){ toast('Challenge library is full (60 max).','error'); return null; }
+  darePool.push(d); renderDareLists();
+  if(gameMode==='online' && (connApproved || isHostActiveRoom())) sendMsg({t:'DARE_POOL_ADD', dare:d});
+  return d;
+}
+function removeDareLocal(id){
+  darePool=darePool.filter(d=>d.id!==id); renderDareLists();
+  if(gameMode==='online' && (connApproved || isHostActiveRoom())) sendMsg({t:'DARE_POOL_REMOVE', id});
+}
+function resetDaresLocal(broadcast=true){
+  darePool=defaultDarePool(); renderDareLists();
+  if(broadcast && gameMode==='online' && (connApproved||isHostActiveRoom())) sendMsg({t:'DARE_POOL_RESET'});
+}
+
+/* ---------------- Game state ---------------- */
+let state=null;
+let gameMode='local'; // local | bot | online
+let logs=[];
+let chatMessages=[];
+let chatUnread=0;
+let activeTab='chatPanel';
+let rolling=false;
+let botTimer=null;
+let laterTimers=[];
+function later(fn,ms){ const id=setTimeout(fn,ms); laterTimers.push(id); return id; }
+function clearAllTimers(){ laterTimers.forEach(clearTimeout); laterTimers=[]; if(botTimer)clearTimeout(botTimer); botTimer=null; }
+// Log tab removed by user request — addLog is now a no-op kept for existing call sites.
+function addLog(){}
+function renderLogs(){}
+function createInitialState(playersMeta, seedStr, gameNumber, gameType){
+  return {
+    gameNumber: gameNumber||1,
+    gameType: gameType==='snakes'?'snakes':'ludo',
+    seedStr: String(seedStr||randHex(16)),
+    rngState: hash32(String(seedStr||'')+':game:'+(gameNumber||1)+':dice'),
+    rngCalls:0,
+    players: playersMeta.map((p,i)=>({
+      idx:i, name:p.name, color:p.color, isBot:!!p.isBot,
+      tokens: gameType==='snakes'?[0]:[-1,-1,-1,-1],
+      stats:{captures:0,timesCaptured:0,homes:0,ladders:0,snakes:0,daresDone:0,daresSkipped:0}
+    })),
+    turn: ((gameNumber||1)-1)%2, // Game 1 host starts, Game 2 guest starts… fair alternation
+    phase:'roll', // roll | move | animating | dare | wait-pass | finished
+    dice:null, sixCount:0,
+    pendingDare:null, nextTurnAfterDare:null, pendingWinnerAfterDare:null,
+    winner:null, grandDare:null,
+    dareCounter:0, dareHistory:[],
+    paused:false, movingToken:null, moveSeq:0
+  };
+}
+function nextDiceFromState(st){
+  st.rngState=(st.rngState+0x6D2B79F5)>>>0;
+  let t=st.rngState;
+  t=Math.imul(t^(t>>>15), t|1);
+  t^=t+Math.imul(t^(t>>>7), t|61);
+  const v=((t^(t>>>14))>>>0)/4294967296;
+  st.rngCalls++;
+  return 1+Math.floor(v*6);
+}
+function fairFingerprint(){
+  if(!state) return '—';
+  const h=hash32(state.seedStr+':fingerprint').toString(16).toUpperCase().padStart(8,'0');
+  return '#'+h.slice(0,4)+'-'+h.slice(4,8);
+}
+function getMovableTokens(p, dice){
+  if(!state||dice==null||state.gameType==='snakes') return [];
+  const pl=state.players[p]; const out=[];
+  pl.tokens.forEach((prog,idx)=>{
+    let dest;
+    if(prog===-1){ if(dice!==6) return; dest=0; }
+    else if(prog===56){ return; }
+    else{ dest=prog+dice; if(dest>56) return; }
+    if(dest>=0 && dest<=50){
+      const abs=absOf(p,dest);
+      if(!SAFE_ABS.has(abs)){
+        const opp=state.players[1-p];
+        const cnt=opp.tokens.filter(tp=>tp>=0&&tp<=50&&absOf(1-p,tp)===abs).length;
+        if(cnt>=2) return; // block — cannot land
+      }
+    }
+    out.push(idx);
+  });
+  return out;
+}
+function simulateLanding(p, tokenIdx, dice){
+  const pl=state.players[p]; const prog=pl.tokens[tokenIdx];
+  let dest = prog===-1 ? 0 : prog+dice;
+  let ladder=false, snake=false, capture=false, captureToken=-1;
+  let fin=dest;
+  if(dest>=0&&dest<=50){
+    let abs=absOf(p,dest);
+    if(!SAFE_ABS.has(abs)){
+      const opp=state.players[1-p];
+      const found=[];
+      opp.tokens.forEach((tp,oi)=>{ if(tp>=0&&tp<=50&&absOf(1-p,tp)===abs) found.push(oi); });
+      if(found.length===1){ capture=true; captureToken=found[0]; }
+    }
+  }
+  return {from:prog,dest,fin,ladder,snake,capture,captureToken,home:fin===56};
+}
+function canActAs(p){
+  if(!state||state.paused) return false;
+  if(gameMode==='local') return true;
+  if(gameMode==='bot') return true; // internal actor check; UI buttons separately gated
+  return myPlayerIdx===p;
+}
+function humanCanControl(p){
+  if(!state) return false;
+  if(gameMode==='local') return true;
+  if(gameMode==='bot') return p===0 && !state.players[0].isBot;
+  return myPlayerIdx===p;
+}
+
+/* ---------------- Rendering ---------------- */
+function boardPosToXY(pos){
+  if(pos<=0) return [0.45,9.55];
+  const rowB=Math.floor((pos-1)/10); const idx=(pos-1)%10;
+  const col=rowB%2===0?idx:9-idx;
+  return [col+0.5,(9-rowB)+0.5];
