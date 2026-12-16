@@ -511,3 +511,205 @@ function boardPosToXY(pos){
   const rowB=Math.floor((pos-1)/10); const idx=(pos-1)%10;
   const col=rowB%2===0?idx:9-idx;
   return [col+0.5,(9-rowB)+0.5];
+}
+function tokenCoord(p, tokenIdx){
+  const pl=state.players[p]; const prog=pl.tokens[tokenIdx]; const cfg=COLORS[pl.color];
+  if(state.gameType==='snakes'){ if(slideOverride&&slideOverride.p===p) return {x:slideOverride.x,y:slideOverride.y,key:'slide-'+p,cat:'main'}; const [x,y]=boardPosToXY(prog); return {x,y,key:'spos-'+prog,cat:prog===0?'start':'main'}; }
+  if(prog===-1){ const [x,y]=cfg.base[tokenIdx]; return {x,y,key:pl.color+'-base-'+tokenIdx,cat:'base'}; }
+  if(prog>=0&&prog<=50){ const abs=absOf(p,prog); const [r,c]=PATH[abs]; return {x:c+0.5,y:r+0.5,key:'abs-'+abs,cat:'main'}; }
+  if(prog>=51&&prog<=55){ const [r,c]=cfg.home[prog-51]; return {x:c+0.5,y:r+0.5,key:pl.color+'-home-'+prog,cat:'home'}; }
+  // finished
+  const [cx,cy]=cfg.center;
+  const offs=[[-0.17,-0.17],[0.17,-0.17],[-0.17,0.17],[0.17,0.17]];
+  const [ox,oy]=offs[tokenIdx]||[0,0];
+  return {x:cx+ox,y:cy+oy,key:pl.color+'-done-'+tokenIdx,cat:'done'};
+}
+function renderTokens(){
+  const layer=$('tokensLayer'); if(!layer||!state) return;
+  const movable=(state.phase==='move') ? getMovableTokens(state.turn,state.dice) : [];
+  const boardSize=state.gameType==='snakes'?10:15;
+  const myTurnControl=humanCanControl(state.turn);
+  // group overlapping main/home tokens
+  const groups={};
+  state.players.forEach((pl,p)=>pl.tokens.forEach((_,ti)=>{
+    const co=tokenCoord(p,ti); (groups[co.key]=groups[co.key]||[]).push({p,ti,co});
+  }));
+  layer.textContent='';
+  state.players.forEach((pl,p)=>{
+    pl.tokens.forEach((prog,ti)=>{
+      const co=tokenCoord(p,ti);
+      const g=groups[co.key]||[]; const gi=g.findIndex(x=>x.p===p&&x.ti===ti);
+      let ox=0,oy=0,sizeCls='';
+      if(g.length===2){ ox=(gi===0?-0.21:0.21); sizeCls='small'; }
+      else if(g.length===3){ ox=(gi===0?-0.21:gi===1?0.21:0); oy=(gi===2?0.2:-0.13); sizeCls='small'; }
+      else if(g.length>=4){ ox=(gi%2===0?-0.19:0.19); oy=(gi<2?-0.19:0.19); sizeCls='tiny'; }
+      if(co.cat==='done') sizeCls='finished';
+      const isMovable = movable.includes(ti) && state.turn===p && myTurnControl && state.phase==='move';
+      const isMoving = state.movingToken && state.movingToken.p===p && state.movingToken.t===ti;
+      const left=((co.x+ox)/boardSize*100).toFixed(3), top=((co.y+oy)/boardSize*100).toFixed(3);
+      const z=isMoving?80:isMovable?70:(co.cat==='main'?30+ti:20);
+      const tok=mkEl('div','token '+pl.color+' '+sizeCls+(isMovable?' movable':'')+(isMoving?' moving':''));
+      tok.dataset.tokenPlayer=String(p); tok.dataset.tokenIdx=String(ti);
+      tok.style.left=left+'%'; tok.style.top=top+'%'; tok.style.zIndex=String(z);
+      tok.title=pl.name+' token '+(ti+1);
+      tok.appendChild(mkEl('span','pawn','♟'));
+      layer.appendChild(tok);
+    });
+  });
+}
+function fillPlayerBanner(el,p){
+  const pl=state.players[p]; const cfg=COLORS[pl.color];
+  const homeCount=pl.tokens.filter(t=>t===56).length;
+  const metaHome=state.gameType==='snakes'?(pl.tokens[0]||0)+'/100':(homeCount+'/4 HOME');
+  const active=state.turn===p && state.winner==null;
+  el.textContent='';
+  el.appendChild(mkEl('div','avatar '+pl.color, (pl.name||'?').trim().charAt(0).toUpperCase()||'?'));
+  const mid=mkEl('div');
+  const pname=mkEl('div','pname', pl.name+' ');
+  pname.style.color = cfg.hex==='#eab308' ? '#fde047' : '#fff';
+  const sub=mkEl('span','', '• '+cfg.label+(pl.isBot?' • BOT':'')+(((gameMode==='online'&&myPlayerIdx===p)||(gameMode==='bot'&&p===0))?' • YOU':''));
+  sub.style.color='var(--muted)'; sub.style.fontWeight='700'; sub.style.fontSize='12px';
+  pname.appendChild(sub); mid.appendChild(pname);
+  mid.appendChild(mkEl('div','pmeta', metaHome+'  •  '+(state.gameType==='snakes' ? ('🪜 '+pl.stats.ladders+' ladders • 🐍 '+pl.stats.snakes+' bites') : ('⚔️ '+pl.stats.captures+' captures'))));
+  el.appendChild(mid);
+  el.appendChild(mkEl('div','turn-pill'+(active?' on':''), state.winner!=null?'Finished':active?'● PLAYING':'Waiting'));
+}
+function renderPlayers(){
+  if(!state) return;
+  const bottomIdx = gameMode==='local' ? 0 : (myPlayerIdx||0);
+  const topIdx = 1-bottomIdx;
+  const tb=$('topPlayerBar'), bb=$('bottomPlayerBar');
+  if(tb){ fillPlayerBanner(tb,topIdx); tb.classList.toggle('active', state.turn===topIdx&&state.winner==null); }
+  if(bb){ fillPlayerBanner(bb,bottomIdx); bb.classList.toggle('active', state.turn===bottomIdx&&state.winner==null); }
+  const sc=$('scoreCards');
+  if(sc){
+    sc.textContent='';
+    state.players.forEach((pl,p)=>{
+      const home=pl.tokens.filter(t=>t===56).length;
+      const out=pl.tokens.filter(t=>t>=51&&t<56).length;
+      const isSnk=state.gameType==='snakes'; const posN=pl.tokens[0]||0;
+      const homeText=isSnk?(posN+'/100'):(home+'/4 HOME');
+      const line2=isSnk?('🪜 '+pl.stats.ladders+' ladders • 🐍 '+pl.stats.snakes+' bites'):('⚔️ '+pl.stats.captures+' captures • Cut '+pl.stats.timesCaptured+'×');
+      const card=mkEl('div','score-card'+(state.turn===p&&state.winner==null?' active':''));
+      const sname=mkEl('div','sname'); sname.appendChild(mkEl('span','dot '+pl.color)); sname.appendChild(document.createTextNode(pl.name));
+      card.appendChild(sname);
+      const sstats=mkEl('div','sstats');
+      sstats.appendChild(document.createTextNode('🏠 '));
+      const strong=mkEl('strong','',homeText); strong.style.color='#fff'; sstats.appendChild(strong);
+      sstats.appendChild(document.createTextNode((isSnk?'':' • Lane: '+out)+'\n'+line2+'\n🎯 Done '+pl.stats.daresDone+' • Skip '+pl.stats.daresSkipped));
+      card.appendChild(sstats);
+      const prog=mkEl('div','progress'); const bar=mkEl('div'); bar.style.width=(isSnk?posN:home*25)+'%'; prog.appendChild(bar);
+      card.appendChild(prog);
+      sc.appendChild(card);
+    });
+  }
+}
+const PIPS={1:[4],2:[0,8],3:[0,4,8],4:[0,2,6,8],5:[0,2,4,6,8],6:[0,2,3,5,6,8]};
+const DICE_FACE_ROT={1:[0,0],2:[0,90],3:[0,-90],4:[90,0],5:[-90,0],6:[0,180]};
+let diceRotX=0, diceRotY=0;
+function buildDiceCube(){
+  const cube=$('diceEl'); if(!cube||cube.dataset.built) return;
+  cube.dataset.built='1';
+  cube.innerHTML=[1,2,3,4,5,6].map(v=>{
+    const on=new Set(PIPS[v]);
+    let pips=''; for(let i=0;i<9;i++) pips+=`<span class="pip ${on.has(i)?'on':''}"></span>`;
+    return `<div class="dice-face f${v}">${pips}</div>`;
+  }).join('');
+}
+function setDiceFace(v){
+  const el=$('diceEl'); if(!el) return;
+  buildDiceCube();
+  const [rx,ry]=DICE_FACE_ROT[v]||[0,0];
+  diceRotX=rx; diceRotY=ry;
+  el.classList.add('no-transition');
+  el.style.transform=`rotateX(${rx}deg) rotateY(${ry}deg)`;
+  el.setAttribute('aria-label','Dice showing '+(v||''));
+  void el.offsetWidth;
+  el.classList.remove('no-transition');
+}
+async function animateDice(finalVal, duration=700){
+  const el=$('diceEl'); if(!el) return;
+  buildDiceCube();
+  const scene=$('diceScene');
+  const [tx,ty]=DICE_FACE_ROT[finalVal]||[0,0];
+  const baseX=Math.floor(diceRotX/360)*360;
+  const baseY=Math.floor(diceRotY/360)*360;
+  diceRotX=baseX+720+tx;
+  diceRotY=baseY+720+ty;
+  el.style.transition=`transform ${Math.max(420,duration)}ms cubic-bezier(.18,.84,.26,1.08)`;
+  if(scene) scene.classList.add('rolling');
+  el.style.transform=`rotateX(${diceRotX}deg) rotateY(${diceRotY}deg)`;
+  el.setAttribute('aria-label','Dice showing '+finalVal);
+  await delay(Math.max(420,duration));
+  if(scene) scene.classList.remove('rolling');
+}
+function applyDiceColor(color){
+  const el=$('diceEl'); if(el) el.dataset.color=color||'classic';
+  const sel=$('diceColorSelect'); if(sel) sel.value=color||'classic';
+  try{ localStorage.setItem('pwfDiceColor', color||'classic'); }catch(e){}
+}
+function renderTurn(){
+  if(!state) return;
+  const title=$('turnTitle'), hint=$('gameHint'), btn=$('rollBtn');
+  const cur=state.players[state.turn];
+  const opp=state.players[1-state.turn];
+  let heading='', sub='', btnText='🎲 ROLL DICE', btnDisabled=true;
+  if(state.winner!=null){
+    heading='🏆 '+state.players[state.winner].name+' wins!';
+    sub='Game finished. Start a rematch from the trophy popup, or leave to the lobby.';
+    btnText='🏆 GAME OVER';
+  } else if(state.paused){
+    heading='⏸️ Paused';
+    sub='Waiting for the host to resume the game.';
+    btnText='⏸ PAUSED';
+  } else if(state.phase==='dare'&&state.pendingDare){
+    const pd=state.pendingDare;
+    heading='🎯 Dare Time!';
+    sub=`${state.players[pd.victim].name} must complete the dare. ${state.players[pd.by].name} will confirm it.`;
+    btnText='🎯 DARE PENDING';
+  } else if(state.phase==='animating'){
+    heading='♟ Moving…';
+    sub=cur.name+'’s token is on the move —'+(state.movingToken?` token ${state.movingToken.t+1}`:'')+'.';
+    btnText='♟ MOVING…';
+  } else if(state.phase==='wait-pass'){
+    heading='⏳ '+cur.name+'’s turn';
+    sub='No move possible — passing the turn…';
+    btnText='⏳ PASSING…';
+  } else if(state.phase==='move'){
+    const mine=humanCanControl(state.turn);
+    const mvCount=getMovableTokens(state.turn,state.dice).length;
+    if(state.gameType==='snakes'){
+      heading='♟ Auto move…';
+      sub=`${cur.name} rolled ${state.dice} — token will move automatically on the Snakes & Ladders board.`;
+    } else if(mvCount===1){
+      heading='♟ Auto move…';
+      sub=`${cur.name} rolled ${state.dice} — only one token can go, so it moves automatically.`;
+    } else {
+      heading=mine?'👆 Tap a glowing token':cur.name+' is moving';
+      sub=`${cur.name} rolled ${state.dice}. Tap a pulsing token to move it ${state.dice} step${state.dice>1?'s':''}.`;
+    }
+    btnText='🎲 ROLLED '+state.dice;
+    btnDisabled=true;
+  } else { // roll phase
+    const mine=humanCanControl(state.turn);
+    if(gameMode==='bot'&&state.turn===1){
+      heading='🤖 Bot’s turn'; sub='Bot is thinking of a roll…'; btnText='🤖 BOT TURN';
+    } else if(gameMode==='online'&&!mine){
+      heading='⏳ '+cur.name+'’s turn'; sub='Waiting for '+opp.name+' to roll. Chat with them meanwhile! 💬'; btnText='⏳ OPPONENT TURN';
+    } else {
+      heading=(gameMode==='local'?cur.name+'’s turn (tap Roll!)':mine?'🎲 Your turn — roll!':'⏳ '+cur.name+'’s turn');
+      sub= state.gameType==='snakes' ? 'Tap ROLL DICE — your token moves automatically. Exact roll needed to reach 100! 🪜🐍' : (state.sixCount>0 ? `You rolled a 6 last time (${state.sixCount} in a row — three 6s cancels the turn!)` : 'Tap ROLL DICE. A 6 lets you bring a new token out.');
+      btnText= gameMode==='local' ? '🎲 ROLL DICE' : '🎲 ROLL DICE';
+      btnDisabled=!mine||rolling;
+    }
+  }
+  if(title) title.textContent=heading;
+  if(hint) hint.textContent=sub;
+  if(btn){ btn.textContent=btnText; btn.disabled=btnDisabled; }
+  const ds=$('diceScene'); if(ds){ ds.classList.toggle('roll-ready',!btnDisabled); ds.title=btnDisabled?'Dice':'Click the dice to roll! 🎲'; }
+  const pb=$('pausedBanner');
+  if(pb){ pb.classList.toggle('hidden', !state.paused); const rb=$('resumeGameBtn'); if(rb) rb.classList.toggle('hidden', !(state.paused&&canTogglePause())); const pbt=$('pausedBannerText'); if(pbt) pbt.textContent=gameMode==='online'?'Game is paused by the host.':'Game is paused.'; }
+  const fp=$('pauseGameBtn'); if(fp) fp.textContent=state.paused?'▶ Resume':'⏸ Pause';
+  const ap=$('adminPauseBtn'); if(ap) ap.textContent=state.paused?'▶ Resume Game':'⏸ Pause Game';
+  const ub=$('undoBtn');
+  if(ub){ const canU=canUndoNow(); ub.disabled=!canU; ub.textContent=canU?'↩️ Undo Last Roll (both OK)':'↩️ Undo Last Roll'; }
