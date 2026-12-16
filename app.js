@@ -847,3 +847,233 @@ function appendChat(msg){
     if(!msg.mine&&activeTab!=='chatPanel'){ chatUnread++; flashChatTitle(); }
   }
   renderChat();
+}
+function renderWin(){
+  const modal=$('winModal');
+  if(!state||state.winner==null){ if(modal) modal.classList.remove('open'); return; }
+  const w=state.players[state.winner], l=state.players[1-state.winner];
+  if($('winnerTitle')) $('winnerTitle').textContent='🏆 '+w.name+' Wins!';
+  if($('winnerSub')) $('winnerSub').textContent=state.gameType==='snakes'?`${w.name} reached 100 on the Snakes & Ladders board! ${l.name}, you played well — but a champion’s game ends with a Grand Truth or Dare!`:`${w.name} brought all 4 tokens HOME. ${l.name}, you played well — but a champion’s game ends with a Grand Truth or Dare!`;
+  const ws=$('winStats');
+  if(ws){
+    ws.textContent='';
+    state.players.forEach(pl=>{
+      const stats = state.gameType==='snakes'
+        ? [[pl.stats.ladders+' 🪜', pl.name+' ladders'],[pl.stats.snakes+' 🐍', pl.name+' snake bites'],[pl.stats.daresDone+' 🎯', pl.name+' challenges done']]
+        : [[pl.stats.captures+' ⚔️', pl.name+' captures'],[pl.stats.daresDone+' 🎯', pl.name+' challenges done']];
+      stats.forEach(([v,l])=>{ const d=mkEl('div','win-stat'); d.appendChild(mkEl('b','',String(v))); d.appendChild(mkEl('span','',String(l))); ws.appendChild(d); });
+    });
+  }
+  if($('grandDareText')) $('grandDareText').textContent=state.grandDare?((state.grandDare.kind==='truth'?'🤐 ':'🎯 ')+'“'+state.grandDare.text+'”'):'—';
+  const rb=$('rematchBtn');
+  if(rb){ rb.disabled=rematchMe; rb.textContent= rematchMe ? '✓ You’re Ready — Waiting…' : '🔄 Rematch (Both Ready)'; }
+  const rs=$('rematchStatus');
+  if(rs) rs.textContent = gameMode==='online' ? (rematchMe&&rematchPeer?'Starting rematch…':rematchMe?'You are ready! Waiting for your opponent to tap Rematch.':rematchPeer?'Your opponent is ready! Tap Rematch to start.':'Both players tap Rematch below. The starting player alternates each game — fair!') : 'Tap Rematch to play again instantly.';
+  if(modal) modal.classList.add('open');
+}
+function renderGameTypeUI(){
+  if(!state) return;
+  const snk=state.gameType==='snakes';
+  const lh=$('boardSvgHolder'), sh=$('snakesBoardHolder'), ll=$('ludoLegend'), sl=$('snakesLegend');
+  if(lh) lh.classList.toggle('hidden',snk);
+  if(sh) sh.classList.toggle('hidden',!snk);
+  if(ll) ll.classList.toggle('hidden',snk);
+  if(sl) sl.classList.toggle('hidden',!snk);
+}
+function renderAll(){
+  if(!state) return;
+  renderGameTypeUI();
+  renderTokens(); renderPlayers(); renderTurn(); renderDare(); renderDareHistory(); renderAdmin(); renderWin();
+}
+
+/* ---------------- Core turn flow ---------------- */
+function logRoll(p,dice){
+  const pl=state.players[p];
+  addLog(`<strong>${esc(pl.name)}</strong> rolled a <strong>${dice}</strong>${dice===6?' 🎲✨':''}`);
+}
+function endTurn(fromPlayer){
+  if(!state||state.winner!=null||state.pendingDare) return;
+  state.dice=null; state.sixCount=0;
+  state.turn=1-fromPlayer; state.phase='roll';
+  addLog(`<strong>${esc(state.players[state.turn].name)}</strong>’s turn.`);
+  renderAll(); scheduleBot();
+}
+function applyRollResult(p, dice){
+  if(!state) return;
+  state.dice=dice;
+  logRoll(p,dice);
+  if(dice===6) state.sixCount++; else state.sixCount=0;
+  playSound('roll');
+  if(state.gameType==='snakes'){
+    state.sixCount=0;
+    const dest=state.players[p].tokens[0]+dice;
+    if(dest>100){
+      addLog(`<strong>${esc(state.players[p].name)}</strong> needs exactly ${100-state.players[p].tokens[0]} to reach 100 — token stays.`,'dare');
+      state.phase='wait-pass';
+      renderAll();
+      later(()=>{ if(state&&state.phase==='wait-pass'&&state.turn===p) endTurn(p); },1150);
+    } else {
+      state.phase='move';
+      renderAll();
+      if(humanCanControl(p)) later(()=>{ if(state&&state.phase==='move'&&state.turn===p&&state.dice===dice) doSnakesMove(p); },720);
+      else if(gameMode==='bot'&&p===1) scheduleBot();
+    }
+    return;
+  }
+  if(state.sixCount>=3){
+    addLog(`<strong>${esc(state.players[p].name)}</strong> rolled three 6s in a row! Turn cancelled. 😬`,'capture');
+    toast(`🎲 Three 6s! ${esc(state.players[p].name)}’s turn is skipped.`,'error');
+    state.phase='wait-pass';
+    renderAll();
+    later(()=>{ if(state&&state.phase==='wait-pass'&&state.turn===p&&!state.paused) endTurn(p); else if(state&&state.paused&&state.phase==='wait-pass'&&state.turn===p) later(()=>{ if(state&&state.phase==='wait-pass'&&state.turn===p) endTurn(p); },800); },1150);
+    return;
+  }
+  const movable=getMovableTokens(p,dice);
+  if(movable.length===0){
+    if(dice===6){
+      addLog(`<strong>${esc(state.players[p].name)}</strong> rolled 6 but no token can move — roll again!`,'home');
+      state.dice=null; state.phase='roll';
+      renderAll(); scheduleBot();
+    } else {
+      addLog(`<strong>${esc(state.players[p].name)}</strong> has no movable token. Turn passes.`,'capture');
+      state.phase='wait-pass';
+      renderAll();
+      later(()=>{ if(state&&state.phase==='wait-pass'&&state.turn===p) endTurn(p); },1150);
+    }
+    return;
+  }
+  state.phase='move';
+  renderAll();
+  if(movable.length===1 && humanCanControl(p)){
+    const autoToken=movable[0]; const rolledDice=dice;
+    later(()=>{ if(state&&state.phase==='move'&&state.turn===p&&state.dice===rolledDice) doMove(p,autoToken); },760);
+  } else if(gameMode==='bot'&&p===1) scheduleBot();
+}
+async function doRoll(p){
+  if(!state||rolling||state.phase!=='roll'||state.paused||state.winner!=null) return;
+  if(state.turn!==p) return;
+  if(gameMode==='online'&&myPlayerIdx!==p) return;
+  captureUndoSnapshot();
+  if(gameMode==='online'){
+    if(!handshakeReady||!sessionSendKey){ toast('Secure connection is not ready yet.','error'); return; }
+    const seq=state.rngCalls;
+    const hist=rollHistory[seq];
+    const rRollerB64=(hist&&hist.player===p&&hist.value!=null)?hist.rRoller:bytesToB64(crypto.getRandomValues(new Uint8Array(32)));
+    const commit=await commitForRoll(seq,p,b64ToBytes(rRollerB64));
+    pendingDiceProto={seq:seq,player:p,role:'roller',rOwn:rRollerB64,commit:commit,done:false};
+    rolling=true; renderTurn();
+    await sendMsg({t:'DICE_COMMIT',seq:seq,player:p,commit:commit});
+    diceWatchdog(seq);
+    return;
+  }
+  rolling=true; renderTurn();
+  const dice=nextDiceFromState(state);
+  await animateDice(dice, gameMode==='bot'&&p===1?480:680);
+  rolling=false;
+  applyRollResult(p,dice);
+}
+async function animateProgressSteps(p,t,from,to,perStep=185){
+  const pl=state.players[p];
+  if(from===-1&&to===0){ pl.tokens[t]=0; renderTokens(); playSound('pop'); await delay(360); return; }
+  const dir=to>from?1:-1;
+  for(let s=from+dir; dir>0? s<=to : s>=to; s+=dir){
+    pl.tokens[t]=s; renderTokens(); playSound('step');
+    await delay(perStep);
+  }
+}
+function pickDareObject(victim,by,reason){
+  const pool=darePool;
+  if(!pool.length){
+    const empty={id:`dare-${state.gameNumber}-${state.dareCounter}-${reason}-${victim}`,victim,by,reason,text:'',tag:'fun',kind:'dare',status:'pending'};
+    state.dareCounter++;
+    return empty;
+  }
+  const idx=hash32(state.seedStr+':dare:'+state.gameNumber+':'+state.dareCounter+':'+reason+':'+victim)%pool.length;
+  const d=pool[idx];
+  const obj={
+    id:`dare-${state.gameNumber}-${state.dareCounter}-${reason}-${victim}`,
+    victim, by, reason, text:d.text, tag:d.tag, kind:d.kind||'dare', status:'pending'
+  };
+  state.dareCounter++;
+  return obj;
+}
+function createGrandDare(winner,fallbackText){
+  if(!darePool.length) return {text:fallbackText||'Ask the winner for one final challenge in the chat!',tag:'fun',kind:'dare',victim:1-winner,by:winner};
+  const pool=darePool;
+  const idx=hash32(state.seedStr+':grand:'+state.gameNumber+':'+winner)%pool.length;
+  return {text:pool[idx].text, tag:pool[idx].tag, kind:pool[idx].kind||'dare', victim:1-winner, by:winner};
+}
+async function performMove(p,t){
+  if(!state||state.phase!=='move') return;
+  const dice=state.dice;
+  const pl=state.players[p]; const oppIdx=1-p; const opp=state.players[oppIdx];
+  const movable=getMovableTokens(p,dice);
+  if(!movable.includes(t)) return;
+  state.phase='animating';
+  state.movingToken={p,t};
+  state.moveSeq++;
+  renderAll();
+  const from=pl.tokens[t];
+  const intended = from===-1?0:from+dice;
+  await animateProgressSteps(p,t,from,intended,185);
+  let finalProgress=pl.tokens[t];
+  const wasSix=(dice===6);
+  let extraTurn=wasSix;
+  let extraReason=wasSix?'a 6':'';
+  let trigger=null;
+
+  // Classic Ludo: no snakes/ladders on this track.
+
+  // Capture check after final landing
+  let captured=false;
+  if(finalProgress>=0&&finalProgress<=50){
+    const abs=absOf(p,finalProgress);
+    if(!SAFE_ABS.has(abs)){
+      const oppHere=[];
+      opp.tokens.forEach((tp,oi)=>{ if(tp>=0&&tp<=50&&absOf(oppIdx,tp)===abs) oppHere.push(oi); });
+      if(oppHere.length===1){
+        captured=true;
+        const oi=oppHere[0];
+        opp.tokens[oi]=-1;
+        pl.stats.captures++; opp.stats.timesCaptured++;
+        extraTurn=true; extraReason=extraReason?extraReason+' and a capture':'a capture';
+        playSound('capture');
+        addLog(`⚔️ <strong>${esc(pl.name)}</strong> CAPTURED ${esc(opp.name)}’s token! It goes back to base.`,'capture');
+        toast(`⚔️ Capture! ${esc(opp.name)}’s token goes home to base.`,'error');
+        trigger=pickDareObject(oppIdx,p,'capture');
+      } else if(oppHere.length>=2){
+        addLog(`🧱 ${esc(opp.name)}’s block holds firm — no capture on a safe block.`,'home');
+      }
+    }
+  }
+
+  // HOME check
+  let homeNow=false;
+  if(finalProgress===56){
+    homeNow=true;
+    pl.stats.homes++;
+    extraTurn=true; extraReason=extraReason?extraReason+' and HOME':'HOME';
+    playSound('home');
+    launchConfetti(70);
+    addLog(`🏠 <strong>${esc(pl.name)}</strong> brought a token HOME! (${pl.stats.homes}/4)`,'home');
+    toast(`🏠 HOME! ${esc(pl.name)} scored — ${esc(opp.name)} gets a dare!`,'success');
+    const isFinal=pl.tokens.every(x=>x===56);
+    trigger=pickDareObject(oppIdx,p,isFinal?'final-home':'home');
+    if(isFinal) state.pendingWinnerAfterDare=p;
+  }
+
+  state.movingToken=null;
+  state.dice=null;
+  if(trigger){
+    state.pendingDare=trigger;
+    state.phase='dare';
+    state.nextTurnAfterDare = extraTurn ? p : oppIdx;
+    playSound('dare');
+    addLog(`🎯 <strong>DARE</strong> for ${esc(state.players[trigger.victim].name)} (${trigger.reason==='capture'?'token captured':trigger.reason==='final-home'?'FINAL home':'token home'}).`,'dare');
+    toast(`${trigger.kind==='truth'?'🤐 Truth Time!':'🎯 Dare Time!'} ${esc(state.players[trigger.victim].name)} must ${trigger.kind==='truth'?'answer honestly':'complete it'}: “${esc(trigger.text)}”`);
+    lastSeenDareId=null; // force fresh modal on both sides
+    renderAll();
+    scheduleBotDare();
+    return;
+  }
+  completeTurnAfterMove(p,extraTurn,extraReason);
