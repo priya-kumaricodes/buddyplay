@@ -713,3 +713,137 @@ function renderTurn(){
   const ap=$('adminPauseBtn'); if(ap) ap.textContent=state.paused?'▶ Resume Game':'⏸ Pause Game';
   const ub=$('undoBtn');
   if(ub){ const canU=canUndoNow(); ub.disabled=!canU; ub.textContent=canU?'↩️ Undo Last Roll (both OK)':'↩️ Undo Last Roll'; }
+}
+function canTogglePause(){
+  if(!state) return false;
+  if(gameMode==='online') return isHost;
+  return true;
+}
+function renderScoreboardOnly(){ renderPlayers(); }
+function renderDareHistory(){
+  const el=$('dareHistoryList'); if(!el||!state) return;
+  el.textContent='';
+  if(!state.dareHistory.length){ el.appendChild(mkEl('div','log-item','No challenges completed yet. Capture a token, reach HOME, hit a snake or climb a ladder to trigger the first Truth or Dare!')); return; }
+  state.dareHistory.slice().reverse().forEach(h=>{
+    const item=mkEl('div','log-item dare');
+    item.appendChild(mkEl('strong','',String(h.resultLabel||'')));
+    item.appendChild(document.createTextNode(' '+(h.kind==='truth'?'🤐 Truth':'🎯 Dare')+' — '+h.victimName+': “'+h.text+'” ('+h.reasonLabel+')'));
+    el.appendChild(item);
+  });
+}
+let dareModalDismissedId=null, lastSeenDareId=null;
+function renderDare(){
+  const modal=$('dareModal');
+  if(!state||!state.pendingDare){
+    if(modal) modal.classList.remove('open');
+    const b=$('dareBanner'); if(b) b.classList.add('hidden');
+    const arb=$('adminResolveDareBtn'); if(arb) arb.classList.add('hidden');
+    return;
+  }
+  const pd=state.pendingDare;
+  if(lastSeenDareId!==pd.id){ lastSeenDareId=pd.id; dareModalDismissedId=null; }
+  const victim=state.players[pd.victim], by=state.players[pd.by];
+  const isTruth=pd.kind==='truth';
+  const cfgText={capture:['⚔️ CAPTURE','⚔️',victim.name+'’s token was captured by '+by.name+'!'],home:['🏠 HOME','🏠',by.name+' got a token HOME — so '+victim.name+' faces the challenge!'],'final-home':['🏆 FINAL HOME','🏆',by.name+' brought the LAST token home! '+victim.name+', one grand challenge for you!'],snake:['🐍 SNAKE BITE','🐍',victim.name+' landed on a snake head!'],ladder:['🪜 LADDER CLIMB','🪜',by.name+' climbed a ladder — so '+victim.name+' faces the challenge!'],final:['🏆 REACHED 100','🏆',by.name+' reached 100! '+victim.name+', one grand challenge for you!']};
+  const [tier,icon]=cfgText[pd.reason]||cfgText.capture;
+  if($('dareTierText')) $('dareTierText').textContent=(isTruth?'🤐 TRUTH':'🎯 DARE')+' • '+tier;
+  if($('dareIcon')) $('dareIcon').textContent=isTruth?'🤐':icon;
+  if($('dareTitle')) $('dareTitle').textContent = isTruth ? 'Truth Time!' : (pd.reason==='capture' ? 'Token Cut! Dare Time!' : pd.reason==='snake' ? 'Snake Bite! 🐍' : pd.reason==='ladder' ? 'Ladder Climb! 🪜' : pd.reason==='final' ? '🏠 Reached 100!' : 'HOME! Dare Time!');
+  if($('dareReason')) $('dareReason').textContent = (cfgText[pd.reason]||cfgText.capture)[2]+' '+victim.name+(isTruth?' must answer honestly:':' must complete this dare:');
+  const needsText=!pd.text;
+  const amChallenger = gameMode==='local' ? true : gameMode==='bot' ? pd.by===0 : myPlayerIdx===pd.by;
+  // In bot games the human always writes the Truth/Dare in the popup (no app-made defaults).
+  const humanWrites = amChallenger || gameMode==='bot';
+  const customRow=$('customChallengeRow');
+  if(customRow) customRow.classList.toggle('hidden', !(needsText&&humanWrites));
+  if($('dareTextEl')) $('dareTextEl').textContent = needsText ? (humanWrites ? ('✍️ Write a Truth or Dare for '+victim.name+' — there are no ready-made challenges!') : (by.name+' is writing your challenge…')) : ('“'+pd.text+'”');
+  const victimIsLocalHuman = gameMode==='local' ? true : gameMode==='bot' ? pd.victim===0 : myPlayerIdx===pd.victim;
+  const challengerIsLocalHuman = gameMode==='local' ? true : gameMode==='bot' ? pd.victim===1 : myPlayerIdx===pd.by;
+  const doneBtn=$('dareDoneBtn'), skipBtn=$('dareSkipBtn'), confBtn=$('dareConfirmBtn'), rejBtn=$('dareRejectBtn'), admBtn=$('dareAdminBtn');
+  const st=$('dareStatusText');
+  const adminCan = gameMode==='online' ? isHost : true;
+  if(pd.status==='pending'){
+    if(needsText){
+      if(st) st.textContent=humanWrites?('✍️ Write your Truth/Dare, then tap “Set Challenge”.'):('⏳ '+by.name+' is writing your Truth/Dare…');
+    } else if(st) st.textContent=isTruth?('🤐 '+victim.name+', answer honestly (in chat or aloud), then tap “I Answered”.'):('🎯 '+victim.name+', complete the challenge above, then tap “I Completed”.');
+    if(doneBtn) doneBtn.classList.toggle('hidden', !victimIsLocalHuman||needsText);
+    if(skipBtn) skipBtn.classList.toggle('hidden', !victimIsLocalHuman||needsText);
+    if(confBtn) confBtn.classList.add('hidden');
+    if(rejBtn) rejBtn.classList.add('hidden');
+    if(!needsText&&gameMode==='bot'&&pd.victim===1&&st) st.textContent=isTruth?'🤖 Bot is answering… watch the chat! 👀':'🤖 Bot is doing the challenge… watch the chat! 👀';
+  } else {
+    if(st) st.textContent='✅ '+victim.name+' says DONE! '+by.name+', confirm it — or make them do it again!';
+    if(doneBtn) doneBtn.classList.add('hidden');
+    if(skipBtn) skipBtn.classList.add('hidden');
+    if(confBtn) confBtn.classList.toggle('hidden', !challengerIsLocalHuman);
+    if(rejBtn) rejBtn.classList.toggle('hidden', !challengerIsLocalHuman);
+  }
+  if(doneBtn) doneBtn.textContent=isTruth?'🤐 I Answered Honestly':'✅ I Completed the Dare';
+  if(skipBtn) skipBtn.textContent=isTruth?'😅 Skip Truth':'😅 Skip Dare';
+  if(admBtn) admBtn.classList.toggle('hidden', !adminCan);
+  const arb=$('adminResolveDareBtn'); if(arb) arb.classList.toggle('hidden', !adminCan);
+  const banner=$('dareBanner');
+  if(banner){
+    if(dareModalDismissedId===pd.id){
+      banner.classList.remove('hidden');
+      $('dareBannerText').textContent=`${isTruth?'🤐 Truth':'🎯 Dare'} pending for ${victim.name}: “${pd.text}”`;
+    } else banner.classList.add('hidden');
+  }
+  if(modal) modal.classList.toggle('open', dareModalDismissedId!==pd.id);
+}
+function renderAdmin(){
+  if(!state) return;
+  const isAdm = gameMode==='online' ? isHost : true;
+  const only=$('adminOnlyPanel'), locked=$('adminLockedPanel');
+  if(only) only.classList.toggle('hidden', !isAdm);
+  if(locked) locked.classList.toggle('hidden', isAdm);
+  const roomTxt = gameMode==='online' ? `Mode: Online private (end-to-end encrypted) • Players: ${state.players[0].name} vs ${state.players[1].name}` : `Mode: ${gameMode==='bot'?'Vs Bot':'Pass & Play'} • ${state.players[0].name} vs ${state.players[1].name}`;
+  const ri=$('adminRoomInfo'); if(ri){ ri.textContent=roomTxt; ri.style.whiteSpace='pre-line'; }
+  const fair=`Fair Dice ID: ${fairFingerprint()}\nOnline rolls use a fresh commit–reveal for every single roll — neither player can know or rig the result in advance. Game #${state.gameNumber}, rolls so far: ${state.rngCalls}.`;
+  const ai=$('adminFairInfo'); if(ai){ ai.textContent=fair; ai.style.whiteSpace='pre-line'; }
+  const gi=$('guestFairInfo'); if(gi){ gi.textContent='⚖️ Fair Dice ID: '+fairFingerprint()+' — every roll is committed and revealed fairly by both phones.'; gi.style.whiteSpace='pre-line'; }
+  const fc=$('fairChipText'); if(fc) fc.textContent='Fair Dice ID: '+fairFingerprint();
+}
+const DEFAULT_TITLE=document.title;
+let lastChatPopIndex=-1;
+let chatTitleTimer=null;
+function stopChatTitleFlash(){
+  if(chatTitleTimer){ clearInterval(chatTitleTimer); chatTitleTimer=null; }
+  document.title=DEFAULT_TITLE;
+}
+function flashChatTitle(){
+  if(chatTitleTimer) return;
+  if(activeTab==='chatPanel'&&!document.hidden) return;
+  let flip=false;
+  chatTitleTimer=setInterval(()=>{
+    if(activeTab==='chatPanel'&&!document.hidden){ stopChatTitleFlash(); return; }
+    flip=!flip;
+    document.title=flip?('💬 ('+Math.max(1,chatUnread)+') New message!'):DEFAULT_TITLE;
+  },900);
+}
+function renderChat(){
+  const el=$('chatMessages'); if(!el) return;
+  el.textContent='';
+  chatMessages.forEach((m,i)=>{
+    if(m.kind==='system'){ el.appendChild(mkEl('div','msg system',String(m.text||''))); return; }
+    const d=mkEl('div','msg '+(m.mine?'mine':'other')+(i===lastChatPopIndex?' pop':''));
+    d.appendChild(mkEl('div','from', String(m.from||'')+' • '+String(m.time||'')));
+    d.appendChild(document.createTextNode(String(m.text||'')));
+    el.appendChild(d);
+  });
+  el.parentElement.scrollTop=el.parentElement.scrollHeight;
+  const badge=$('chatBadge');
+  if(badge){ badge.classList.toggle('hidden', chatUnread===0); badge.textContent=chatUnread; }
+  const chatTab=badge?badge.closest('.tab-btn'):null;
+  if(chatTab) chatTab.classList.toggle('attention', chatUnread>0);
+}
+function appendChat(msg){
+  chatMessages.push(msg);
+  if(chatMessages.length>250) chatMessages=chatMessages.slice(-250);
+  const isChat=msg.kind==='chat';
+  if(isChat) lastChatPopIndex=chatMessages.length-1;
+  if(isChat){
+    playSound('pop'); // soft pop so the other player notices a new message
+    if(!msg.mine&&activeTab!=='chatPanel'){ chatUnread++; flashChatTitle(); }
+  }
+  renderChat();
