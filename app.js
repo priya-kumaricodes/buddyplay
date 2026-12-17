@@ -1077,3 +1077,109 @@ async function performMove(p,t){
     return;
   }
   completeTurnAfterMove(p,extraTurn,extraReason);
+}
+function completeTurnAfterMove(p,extraTurn,extraReason){
+  if(!state) return;
+  if(extraTurn){
+    state.turn=p; state.phase='roll';
+    if(extraReason) addLog(`<strong>${esc(state.players[p].name)}</strong> gets an extra turn for ${esc(extraReason)}.`,'home');
+    renderAll(); scheduleBot();
+  } else {
+    endTurn(p);
+  }
+}
+async function doMove(p,t){
+  if(!state||state.gameType!=='ludo'||state.phase!=='move'||state.turn!==p) return;
+  if(gameMode==='online'&&myPlayerIdx!==p) return;
+  if(gameMode==='online') sendMsg({t:'MOVE',player:p,token:t});
+  await performMove(p,t);
+}
+
+/* ---------------- Snakes & Ladders move engine ---------------- */
+let slideOverride=null;
+async function slideSnakesToken(p,fromCell,toCell,kind){
+  const pl=state.players[p];
+  const [x0,y0]=boardPosToXY(fromCell); const [x1,y1]=boardPosToXY(toCell);
+  const dx=x1-x0, dy=y1-y0; const dist=Math.hypot(dx,dy)||1;
+  // perpendicular offset so the token follows a gentle arc (snake body / ladder lean)
+  const px=-dy/dist, py=dx/dist; const amp=kind==='snake'?dist*0.16:dist*0.05;
+  const cx=(x0+x1)/2+px*amp, cy=(y0+y1)/2+py*amp;
+  const duration=kind==='snake'?980:820; const frames=26; const stepMs=Math.round(duration/frames);
+  await delay(280); // pause on the landing cell so the player sees where they landed
+  pl.tokens[0]=fromCell; renderTokens();
+  for(let i=1;i<=frames;i++){
+    const t=i/frames; const u=1-t;
+    const x=u*u*x0+2*u*t*cx+t*t*x1, y=u*u*y0+2*u*t*cy+t*t*y1;
+    slideOverride={p,x,y}; renderTokens();
+    if(i%5===0) playSound('step');
+    await delay(stepMs);
+  }
+  slideOverride=null; pl.tokens[0]=toCell; renderTokens();
+}
+async function animateSnakesSteps(p,from,to,perStep=320){
+  const pl=state.players[p];
+  const dir=to>from?1:-1;
+  for(let v=from+dir; dir>0? v<=to : v>=to; v+=dir){
+    pl.tokens[0]=v; renderTokens(); playSound('step');
+    await delay(perStep);
+  }
+}
+async function performSnakesMove(p){
+  if(!state||state.gameType!=='snakes'||state.phase!=='move') return;
+  const dice=state.dice;
+  const pl=state.players[p]; const oppIdx=1-p;
+  state.phase='animating';
+  state.movingToken={p,t:0};
+  state.moveSeq++;
+  renderAll();
+  const from=pl.tokens[0];
+  await animateSnakesSteps(p,from,from+dice,320);
+  let finalPos=pl.tokens[0];
+  let trigger=null;
+  if(finalPos===100){
+    playSound('home'); launchConfetti(80);
+    addLog(`🏠 <strong>${esc(pl.name)}</strong> reached 100!`,'home');
+    toast(`🏠 ${esc(pl.name)} reached 100!`,'success');
+    trigger=pickDareObject(oppIdx,p,'final');
+    state.pendingWinnerAfterDare=p;
+  } else if(SNAKE_SNAKES[finalPos]!==undefined){
+    const tail=SNAKE_SNAKES[finalPos];
+    pl.stats.snakes++;
+    playSound('snake');
+    addLog(`🐍 <strong>${esc(pl.name)}</strong> landed on a snake head at ${finalPos} and slides to ${tail}!`,'capture');
+    toast(`🐍 Snake bite! ${esc(pl.name)} slides down to ${tail}.`,'error');
+    await slideSnakesToken(p,finalPos,tail,'snake');
+    finalPos=pl.tokens[0];
+    trigger=pickDareObject(p,oppIdx,'snake');
+  } else if(SNAKE_LADDERS[finalPos]!==undefined){
+    const top=SNAKE_LADDERS[finalPos];
+    pl.stats.ladders++;
+    playSound('ladder');
+    addLog(`🪜 <strong>${esc(pl.name)}</strong> climbed a ladder from ${finalPos} to ${top}!`,'home');
+    toast(`🪜 Ladder! ${esc(pl.name)} climbs to ${top}.`,'success');
+    await slideSnakesToken(p,finalPos,top,'ladder');
+    finalPos=pl.tokens[0];
+    if(top===100){
+      launchConfetti(80);
+      trigger=pickDareObject(oppIdx,p,'final');
+      state.pendingWinnerAfterDare=p;
+    } else {
+      trigger=pickDareObject(oppIdx,p,'ladder');
+    }
+  }
+  state.movingToken=null;
+  state.dice=null;
+  if(trigger){
+    state.pendingDare=trigger;
+    state.phase='dare';
+    state.nextTurnAfterDare=oppIdx;
+    playSound('dare');
+    const reasonLabel=trigger.reason==='snake'?'snake bite':trigger.reason==='ladder'?'ladder climb':'reached 100';
+    addLog(`🎭 <strong>Truth/Dare</strong> for ${esc(state.players[trigger.victim].name)} (${reasonLabel}).`,'dare');
+    toast(`🎭 Truth/Dare for ${esc(state.players[trigger.victim].name)} (${reasonLabel})!`);
+    lastSeenDareId=null;
+    renderAll();
+    scheduleBotDare();
+    return;
+  }
+  endTurn(p);
