@@ -1183,3 +1183,176 @@ async function performSnakesMove(p){
     return;
   }
   endTurn(p);
+}
+function doSnakesMove(p){
+  if(!state||state.gameType!=='snakes'||state.phase!=='move'||state.turn!==p||state.paused) return;
+  if(gameMode==='online'&&myPlayerIdx!==p) return;
+  if(gameMode==='online') sendMsg({t:'MOVE_SNAKES',player:p});
+  return performSnakesMove(p);
+}
+
+/* ---------------- Dare resolution ---------------- */
+function recordDareResult(resultLabel){
+  const pd=state.pendingDare; if(!pd) return;
+  const victim=state.players[pd.victim];
+  if(resultLabel==='completed') victim.stats.daresDone++;
+  if(resultLabel==='skipped') victim.stats.daresSkipped++;
+  const reasonLabel=pd.reason==='capture'?'Token captured':pd.reason==='final-home'?'Final HOME':'Token HOME';
+  state.dareHistory.push({text:pd.text,kind:pd.kind||'dare',victimName:victim.name,result:resultLabel,resultLabel:resultLabel==='completed'?'✅ Completed':resultLabel==='skipped'?'😅 Skipped':'⚖️ Admin resolved',reasonLabel});
+}
+function resolveAfterDare(){
+  const pd=state.pendingDare; if(!pd||!state) return;
+  const mover=pd.by; const next=state.nextTurnAfterDare!=null?state.nextTurnAfterDare:(1-state.turn);
+  state.pendingDare=null;
+  if(state.pendingWinnerAfterDare!=null){
+    const w=state.pendingWinnerAfterDare;
+    state.pendingWinnerAfterDare=null;
+    state.winner=w; state.grandDare=createGrandDare(w,pd.text); state.phase='finished';
+    state.dice=null;
+    playSound('win'); launchConfetti(130);
+    addLog(`🏆 <strong>${esc(state.players[w].name)}</strong> WINS the game! ${esc(state.players[1-w].name)} faces the Grand Dare.`,'home');
+    toast(`🏆 ${esc(state.players[w].name)} wins the game!`);
+    rematchMe=false; rematchPeer=false;
+    renderAll();
+    return;
+  }
+  state.turn=next;
+  if(next!==mover) state.sixCount=0;
+  state.phase='roll'; state.dice=null;
+  addLog(`🎲 Dare resolved. <strong>${esc(state.players[next].name)}</strong>’s turn${next===mover?' (extra turn)':''}.`,'dare');
+  renderAll(); scheduleBot();
+}
+function applyDareClaim(){
+  if(!state||!state.pendingDare||state.pendingDare.status==='claimed') return;
+  state.pendingDare.status='claimed';
+  playSound('click');
+  addLog(`✅ <strong>${esc(state.players[state.pendingDare.victim].name)}</strong> claims it is DONE. ${esc(state.players[state.pendingDare.by].name)} to confirm.`,'dare');
+  renderDare(); renderTurn();
+  if(gameMode==='bot'&&state.pendingDare&&state.pendingDare.victim===0&&state.pendingDare.status==='claimed'){
+    later(()=>{ if(state&&state.pendingDare&&state.pendingDare.status==='claimed'){ appendChat({kind:'chat',from:'🤖 Bot Buddy',text:'Hmm… I’ll accept it. Done is done! 😄',mine:false,time:nowTime()}); applyDareConfirm(true); } },1400);
+  }
+}
+function applyDareConfirm(confirmed){
+  if(!state||!state.pendingDare||state.pendingDare.status!=='claimed') return;
+  if(!confirmed){
+    state.pendingDare.status='pending';
+    playSound('capture');
+    addLog(`👎 <strong>${esc(state.players[state.pendingDare.by].name)}</strong> is not convinced — ${esc(state.players[state.pendingDare.victim].name)} must do it again!`,'dare');
+    toast('👎 Not done! Do the dare again — opponent wasn’t convinced.','error');
+    renderDare(); renderTurn();
+    if(gameMode==='bot'&&state.pendingDare&&state.pendingDare.victim===1) scheduleBotDare(true);
+    return;
+  }
+  recordDareResult('completed');
+  addLog(`🎯 Dare confirmed complete. Well played!`,'dare');
+  toast('✅ Dare confirmed complete!');
+  resolveAfterDare();
+}
+function applyDareSkip(){
+  if(!state||!state.pendingDare) return;
+  recordDareResult('skipped');
+  addLog(`😅 <strong>${esc(state.players[state.pendingDare.victim].name)}</strong> skipped the dare. Shame counter +1!`,'dare');
+  toast('😅 Dare skipped. The shame is real.');
+  resolveAfterDare();
+}
+function applyDareAdminResolve(){
+  if(!state||!state.pendingDare) return;
+  recordDareResult('admin');
+  addLog(`⚖️ Admin resolved the pending dare.`,'dare');
+  toast('⚖️ Admin resolved the dare.');
+  resolveAfterDare();
+}
+const BOT_FALLBACK_CHALLENGES=[
+ {kind:'dare',text:'Do 10 jumping jacks right now — no cheating!'},
+ {kind:'dare',text:'Dance for 20 seconds with no music. Full energy!'},
+ {kind:'truth',text:'What is your favourite song right now?'},
+ {kind:'truth',text:'What is one thing you want to learn this month?'},
+ {kind:'dare',text:'Speak like a news anchor for the next 30 seconds.'},
+ {kind:'truth',text:'If you could visit any city tomorrow, where would you go?'}
+];
+function applyChallengeText(text,kind){
+  if(!state||!state.pendingDare||state.pendingDare.text) return false;
+  const clean=String(text||'').replace(/\s+/g,' ').trim().slice(0,220);
+  if(!clean) return false;
+  state.pendingDare.text=clean;
+  state.pendingDare.kind=kind==='truth'?'truth':'dare';
+  addLog(`✍️ ${state.players[state.pendingDare.by].name} set ${state.pendingDare.kind==='truth'?'a Truth':'a Dare'} for ${state.players[state.pendingDare.victim].name}.`,'dare');
+  lastSeenDareId=null;
+  playSound('pop');
+  renderDare(); renderTurn();
+  if(gameMode==='bot'&&state.pendingDare&&state.pendingDare.victim===1) scheduleBotDare();
+  return true;
+}
+function setChallengeClicked(){
+  if(!state||!state.pendingDare||state.pendingDare.text) return;
+  const inp=$('customChallengeInput'); const sel=$('customChallengeKind');
+  const text=inp?inp.value:''; const kind=sel?sel.value:'dare';
+  if(!String(text).trim()){ toast('Write the challenge first — Truth or Dare! ✍️','error'); if(inp) inp.focus(); return; }
+  if(gameMode==='online') sendMsg({t:'CHALLENGE_TEXT',text:String(text).trim().slice(0,220),kind});
+  applyChallengeText(text,kind);
+}
+function scheduleBotDare(again=false){
+  if(gameMode!=='bot'||!state||!state.pendingDare) return;
+  const pd=state.pendingDare;
+  if(!pd.text&&pd.by===1){
+    // Bot caught the human: popup asks the human to write their own Truth/Dare.
+    // The app never invents a challenge itself — no ready-made defaults.
+    const dareId=pd.id;
+    later(()=>{
+      if(!state||!state.pendingDare||state.pendingDare.id!==dareId||state.pendingDare.text) return;
+      appendChat({kind:'chat',from:'🤖 Bot Buddy',text:'Got you! 😈 No ready-made challenges here — write your own Truth/Dare in the popup! ✍️',mine:false,playerIdx:1,time:nowTime()});
+      renderDare();
+    },700);
+    return;
+  }
+  if(pd.victim!==1) return;
+  // Bot is the victim: wait until the human has actually written the challenge text,
+  // only then claim it. Never claim an empty challenge.
+  const dareId=pd.id; let tries=0;
+  const attempt=()=>{
+    if(!state||!state.pendingDare||state.pendingDare.id!==dareId||state.pendingDare.status!=='pending') return;
+    if(!String(state.pendingDare.text||'').trim()){
+      if(++tries<90) later(attempt,700); // ~63s patience while the human types
+      return;
+    }
+    appendChat({kind:'chat',from:'🤖 Bot Buddy',text:again?'Fine fine… doing it AGAIN properly this time! 😤':'Okay okay, challenge accepted! Here goes… 🎯',mine:false,time:nowTime()});
+    applyDareClaim();
+  };
+  later(attempt, again?1200:1600);
+}
+function dareDoneClicked(){
+  if(!state||!state.pendingDare||state.dice==='') return;
+  const pd=state.pendingDare;
+  if(gameMode==='online'&&myPlayerIdx!==pd.victim) return;
+  if(gameMode==='bot'&&pd.victim!==0) return;
+  if(gameMode==='online') sendMsg({t:'DARE_CLAIM'});
+  applyDareClaim();
+}
+function dareSkipClicked(){
+  if(!state||!state.pendingDare) return;
+  const pd=state.pendingDare;
+  if(gameMode==='online'&&myPlayerIdx!==pd.victim) return;
+  if(gameMode==='bot'&&pd.victim!==0) return;
+  if(gameMode==='online') sendMsg({t:'DARE_SKIP'});
+  applyDareSkip();
+}
+function dareConfirmClicked(confirmed){
+  if(!state||!state.pendingDare) return;
+  const pd=state.pendingDare;
+  if(gameMode==='online'&&myPlayerIdx!==pd.by) return;
+  if(gameMode==='bot'&&pd.victim!==1) return; // bot auto-confirms human
+  if(gameMode==='online') sendMsg({t:'DARE_CONFIRM',confirmed:!!confirmed});
+  applyDareConfirm(confirmed);
+}
+function dareAdminClicked(){
+  if(!state||!state.pendingDare) return;
+  if(gameMode==='online'&&!isHost) return;
+  if(gameMode==='online') sendMsg({t:'DARE_ADMIN_RESOLVE'});
+  applyDareAdminResolve();
+}
+
+/* ---------------- Undo (both players must agree) ---------------- */
+let undoSnapshot=null, undoSnapshotMeta=null, undoRequestPending=null;
+function resetUndo(){
+  undoSnapshot=null; undoSnapshotMeta=null; undoRequestPending=null;
+  const m=$('undoModal'); if(m) m.classList.remove('open');
