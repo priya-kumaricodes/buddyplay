@@ -1525,3 +1525,170 @@ function togglePauseLocal(){
     sendMsg({t:'PAUSE',paused:nv});
     setPaused(nv);
   } else setPaused(!state.paused);
+}
+function forcePassTurn(){
+  if(!state||state.winner!=null||state.pendingDare||state.phase==='animating') return;
+  const cur=state.turn;
+  addLog(`⏭️ <strong>Admin force-passed</strong> ${esc(state.players[cur].name)}’s turn.`,'dare');
+  endTurn(cur);
+}
+
+/* ---------------- Secure online layer (E2E encrypted private rooms) ----------------
+   Invite link: /#r=<128-bit room id>&k=<256-bit secret>. The fragment is never sent to
+   any server. The PeerJS peer-id is SHA-256('pwf1-peer|' + r + k) — signalling only
+   ever sees that hash, never the secret itself.
+   Handshake: ML-KEM-768 (x2 encapsulations) + X25519 hybrid key exchange, ML-DSA-65
+   identity signatures, and an HMAC proof of the link secret bound to the transcript.
+   Session keys come from HKDF over both shared secrets || link secret || transcript.
+   After the handshake every message is AES-256-GCM encrypted (separate key per
+   direction, counter nonce that is never reused, strict sequence check so replays
+   are rejected). Any crypto failure closes the connection — never plaintext fallback.
+   Fair dice: fresh commit-reveal for EVERY roll (see DICE_COMMIT/DICE_VALUE/DICE_REVEAL).
+*/
+let peer=null, conn=null, pendingConn=null, activeConn=null;
+let isHost=false, myPlayerIdx=null;
+let roomCode=null; // legacy variable, no longer used for joining
+let hostPlayerName='', guestPlayerName='';
+let handshakeReady=false, connApproved=false;
+let pendingGuestInfo=null;
+let intentionalLeave=false;
+let joinRejectedAt=0;
+let roomLocked=false;
+const PEER_CFG={debug:0, config:{iceServers:[{urls:'stun:stun.l.google.com:19302'}]}};
+const MAX_RAW_CHARS=70000;
+// Link secrets (memory only, from URL fragment)
+let linkRoomIdBytes=null, linkSecretBytes=null;
+// Handshake / session crypto (memory only, wiped on disconnect)
+let idKeys=null, xKeys=null, kemKeys=null;
+let hsPeer=null, hsTranscript1='', hsTranscript2='';
+let hsMyNonceB64='';
+let hsKem1Host=null;
+let sessionSendKey=null, sessionRecvKey=null, sendSalt=null, recvSalt=null;
+let sendCounter=0, recvCounter=-1;
+let safetyCodeStr='', dareSeedHex='';
+let hsFailedAttempts=0, lastHsFailAt=0;
+let rateTokens=30, rateLastRefill=Date.now();
+// Fair-dice commit-reveal state
+let rollHistory={}; // seq -> {rRoller, rOther, value, player} (kept across Undo so a re-roll is identical)
+let pendingDiceProto=null; // {seq, player, role, rOwn, commit, rOther, done}
+const TE=new TextEncoder(), TD=new TextDecoder('utf-8',{fatal:true});
+const SAFETY_EMOJI=['🦊','🐼','🦁','🐸','🦄','🐙','🦋','🐢','🦉','🐳','🦜','🦔','🐺','🦓','🦒','🐘','🦏','🐊','🦈','🐬','🦅','🦆','🦢','🦩','🍎','🍌','🍇','🍓','🍑','🍍','🥝','🍒','🚗','✈️','🚀','⛵','🚲','🎸','⚽','🏀','🎲','🎯','🔥','⭐','🌙','☀️','🌈','❄️','⚡','💎','🍀','🌸','🌊','🏔️','🎈','🍩','🍕','☕','🎧','📚','🔑','💡','🎁'];
+function bytesToB64(u8){
+  let s=''; for(let i=0;i<u8.length;i++) s+=String.fromCharCode(u8[i]);
+  return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+function b64ToBytes(str,maxLen=6000){
+  if(typeof str!=='string'||str.length>maxLen||!/^[A-Za-z0-9_-]*$/.test(str)) throw new Error('bad base64url');
+  const b64=str.replace(/-/g,'+').replace(/_/g,'/'); const pad=b64.length%4;
+  const bin=atob(pad?b64+'='.repeat(4-pad):b64);
+  const out=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) out[i]=bin.charCodeAt(i);
+  return out;
+}
+function concatBytes(...parts){
+  let len=0; parts.forEach(x=>len+=x.length);
+  const out=new Uint8Array(len); let off=0;
+  parts.forEach(x=>{ out.set(x,off); off+=x.length; });
+  return out;
+}
+function bytesEqual(a,b){
+  if(!a||!b||a.length!==b.length) return false;
+  let d=0; for(let i=0;i<a.length;i++) d|=a[i]^b[i];
+  return d===0;
+}
+function anyNonZero(u8){ for(let i=0;i<u8.length;i++) if(u8[i]!==0) return true; return false; }
+async function sha256Bytes(data){ return new Uint8Array(await crypto.subtle.digest('SHA-256',data)); }
+async function hmacBytes(keyBytes,data){
+  const k=await crypto.subtle.importKey('raw',keyBytes,{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  return new Uint8Array(await crypto.subtle.sign('HMAC',k,data));
+}
+async function hkdfBytes(ikm,salt,info,len=32){
+  const key=await crypto.subtle.importKey('raw',ikm,{name:'HKDF'},false,['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({name:'HKDF',hash:'SHA-256',salt,info},key,len*8));
+}
+async function aesKey(raw){ return crypto.subtle.importKey('raw',raw,{name:'AES-GCM'},false,['encrypt','decrypt']); }
+function genLinkSecrets(){
+  linkRoomIdBytes=crypto.getRandomValues(new Uint8Array(16));
+  linkSecretBytes=crypto.getRandomValues(new Uint8Array(32));
+}
+function hasLinkSecret(){ return !!(linkRoomIdBytes&&linkSecretBytes); }
+function parseInviteText(text){
+  try{
+    const t=String(text||''); const hi=t.indexOf('#'); if(hi<0) return false;
+    const params=new URLSearchParams(t.slice(hi+1));
+    const r=params.get('r'), k=params.get('k'); if(!r||!k) return false;
+    const rb=b64ToBytes(r), kb=b64ToBytes(k);
+    if(rb.length!==16||kb.length!==32) return false;
+    linkRoomIdBytes=rb; linkSecretBytes=kb; return true;
+  }catch(e){ return false; }
+}
+async function peerIdFromLink(){
+  const h=await sha256Bytes(concatBytes(TE.encode('pwf1-peer|'),linkRoomIdBytes,linkSecretBytes));
+  return 'pwf1-'+Array.from(h).map(x=>x.toString(16).padStart(2,'0')).join('');
+}
+function inviteLink(){
+  if(!hasLinkSecret()) return location.href.split('#')[0];
+  return location.origin+location.pathname+'#r='+bytesToB64(linkRoomIdBytes)+'&k='+bytesToB64(linkSecretBytes);
+}
+function genHandshakeKeys(){
+  wipeCryptoKeysOnly();
+  idKeys=window.NoblePQ.ml_dsa65.keygen();
+  xKeys=window.NobleCurves.x25519.keygen();
+  kemKeys=window.NoblePQ.ml_kem768.keygen();
+}
+function wipeCryptoKeysOnly(){
+  try{ if(idKeys&&idKeys.secretKey) idKeys.secretKey.fill(0); }catch(e){}
+  try{ if(xKeys&&xKeys.secretKey) xKeys.secretKey.fill(0); }catch(e){}
+  try{ if(kemKeys&&kemKeys.secretKey) kemKeys.secretKey.fill(0); }catch(e){}
+  idKeys=null; xKeys=null; kemKeys=null;
+}
+function wipeCrypto(){
+  sessionSendKey=null; sessionRecvKey=null; sendSalt=null; recvSalt=null;
+  sendCounter=0; recvCounter=-1;
+  hsPeer=null; hsTranscript1=''; hsTranscript2=''; hsKem1Host=null; hsMyNonceB64='';
+  safetyCodeStr=''; dareSeedHex=''; pendingDiceProto=null;
+  wipeCryptoKeysOnly();
+}
+function codeFromSafetyBytes(b){
+  let out='';
+  for(let i=0;i<4;i++){ const v=((b[i*2]<<8)|b[i*2+1])>>>0; out+=SAFETY_EMOJI[v%SAFETY_EMOJI.length]; }
+  return out;
+}
+async function deriveSessionKeys(ssX,ssKem1,ssKem2){
+  const ikm=concatBytes(ssX,ssKem1,ssKem2,linkSecretBytes,TE.encode(hsTranscript2));
+  const salt=await sha256Bytes(TE.encode('pwf-session-salt|'+hsTranscript2));
+  const h2g=await hkdfBytes(ikm,salt,TE.encode('pwf-enc-h2g'));
+  const g2h=await hkdfBytes(ikm,salt,TE.encode('pwf-enc-g2h'));
+  const sH=await hkdfBytes(ikm,salt,TE.encode('pwf-nonce-h2g'),4);
+  const sG=await hkdfBytes(ikm,salt,TE.encode('pwf-nonce-g2h'),4);
+  const safety=await hkdfBytes(ikm,salt,TE.encode('pwf-safety'),8);
+  const dare=await hkdfBytes(ikm,salt,TE.encode('pwf-dare-seed'),16);
+  if(isHost){ sessionSendKey=await aesKey(h2g); sessionRecvKey=await aesKey(g2h); sendSalt=sH; recvSalt=sG; }
+  else{ sessionSendKey=await aesKey(g2h); sessionRecvKey=await aesKey(h2g); sendSalt=sG; recvSalt=sH; }
+  sendCounter=0; recvCounter=-1;
+  dareSeedHex=Array.from(dare).map(x=>x.toString(16).padStart(2,'0')).join('');
+  safetyCodeStr=codeFromSafetyBytes(safety);
+}
+function makeNonce(){
+  const n=new Uint8Array(12); n.set(sendSalt,0);
+  const dv=new DataView(n.buffer, n.byteOffset, n.byteLength);
+  dv.setUint32(4, Math.floor(sendCounter/4294967296)>>>0);
+  dv.setUint32(8, sendCounter>>>0);
+  return n;
+}
+async function encryptObj(obj){
+  const nonce=makeNonce();
+  const pt=TE.encode(JSON.stringify(obj));
+  const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv:nonce,additionalData:TE.encode('pwf-enc-v1|'+(isHost?'h2g':'g2h'))},sessionSendKey,pt));
+  sendCounter++;
+  return {enc:1,n:bytesToB64(nonce),c:bytesToB64(ct)};
+}
+async function decryptEnv(env){
+  const nonce=b64ToBytes(env.n); const ct=b64ToBytes(env.c,90000);
+  if(nonce.length!==12||ct.length<17||ct.length>65000) throw new Error('envelope size');
+  if(!bytesEqual(nonce.subarray(0,4),recvSalt)) throw new Error('nonce salt');
+  const dv=new DataView(nonce.buffer,nonce.byteOffset,nonce.byteLength);
+  const counter=dv.getUint32(4)*4294967296+dv.getUint32(8);
+  if(counter!==recvCounter+1) throw new Error('replay or out-of-order');
+  const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:nonce,additionalData:TE.encode('pwf-enc-v1|'+(isHost?'g2h':'h2g'))},sessionRecvKey,ct);
+  recvCounter=counter;
+  return JSON.parse(TD.decode(pt));
