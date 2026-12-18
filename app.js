@@ -1356,3 +1356,172 @@ let undoSnapshot=null, undoSnapshotMeta=null, undoRequestPending=null;
 function resetUndo(){
   undoSnapshot=null; undoSnapshotMeta=null; undoRequestPending=null;
   const m=$('undoModal'); if(m) m.classList.remove('open');
+}
+function captureUndoSnapshot(){
+  if(!state) return;
+  try{
+    undoSnapshot=JSON.parse(JSON.stringify(state));
+    undoSnapshotMeta={player:state.turn,rngCalls:state.rngCalls,gameNumber:state.gameNumber};
+  }catch(e){ undoSnapshot=null; undoSnapshotMeta=null; }
+}
+function canUndoNow(){
+  return !!(state&&undoSnapshot&&undoSnapshotMeta&&undoSnapshotMeta.gameNumber===state.gameNumber&&state.winner==null&&!state.pendingDare&&!state.paused&&!rolling&&state.phase!=='animating'&&state.phase!=='dare');
+}
+function validUndoSnapshot(snap){
+  if(!snap||!state) return false;
+  if(snap.gameNumber!==state.gameNumber||snap.gameType!==state.gameType) return false;
+  if(!Array.isArray(snap.players)||snap.players.length!==2) return false;
+  if(snap.turn!==0&&snap.turn!==1) return false;
+  if(!['roll','move','wait-pass'].includes(snap.phase)) return false;
+  if(!Number.isInteger(snap.rngCalls)||snap.rngCalls<0||snap.rngCalls>state.rngCalls) return false;
+  const isSnk=snap.gameType==='snakes';
+  return snap.players.every((pl,i)=>{
+    if(!pl||pl.name!==state.players[i].name||pl.color!==state.players[i].color) return false;
+    if(!Array.isArray(pl.tokens)||pl.tokens.length!==(isSnk?1:4)) return false;
+    if(!pl.tokens.every(t=>Number.isInteger(t)&&(isSnk?(t>=0&&t<=100):(t>=-1&&t<=56)))) return false;
+    if(!pl.stats||typeof pl.stats!=='object') return false;
+    return ['captures','timesCaptured','homes','ladders','snakes','daresDone','daresSkipped'].every(k=>Number.isFinite(pl.stats[k])&&pl.stats[k]>=0&&pl.stats[k]<=100000);
+  });
+}
+function applyUndoSnapshot(snap){
+  if(!validUndoSnapshot(snap)) return false;
+  state=JSON.parse(JSON.stringify(snap));
+  state.movingToken=null;
+  resetUndo();
+  setDiceFace(6);
+  addLog('↩️ Last roll undone by mutual agreement — back to just before that roll.','dare');
+  toast('↩️ Move undone by mutual agreement.');
+  renderAll();
+  if(gameMode==='bot') scheduleBot();
+  return true;
+}
+function showUndoModal(byIdx){
+  if(!state) return;
+  const desc=$('undoDesc');
+  if(desc) desc.textContent=state.players[byIdx].name+' wants to undo the last roll. Tokens and score go back one step. This only happens if both players agree.';
+  const m=$('undoModal'); if(m) m.classList.add('open');
+  playSound('dare');
+}
+function hideUndoModal(){ const m=$('undoModal'); if(m) m.classList.remove('open'); }
+function requestUndo(){
+  if(!canUndoNow()){ toast('Nothing to undo right now.','error'); return; }
+  if(botTimer){ clearTimeout(botTimer); botTimer=null; }
+  const myIdx = gameMode==='online' ? myPlayerIdx : gameMode==='bot' ? 0 : state.turn;
+  undoRequestPending={by:myIdx};
+  playSound('click');
+  if(gameMode==='online'){
+    sendMsg({t:'UNDO_REQUEST',by:myIdx});
+    toast('↩️ Undo request sent — waiting for '+esc(state.players[1-myIdx].name)+' to agree.');
+  } else if(gameMode==='bot'){
+    appendChat({kind:'chat',from:'🤖 Bot Buddy',text:'Undo? Okay okay — accepted, take it back. 😄',mine:false,playerIdx:1,time:nowTime()});
+    later(()=>acceptUndoRequest(),900);
+  } else {
+    showUndoModal(myIdx);
+  }
+  renderTurn();
+}
+function acceptUndoRequest(){
+  if(!undoRequestPending||!undoSnapshot) return;
+  let snap=null;
+  try{ snap=JSON.parse(JSON.stringify(undoSnapshot)); }catch(e){ return; }
+  hideUndoModal();
+  if(gameMode==='online') sendMsg({t:'UNDO_RESTORE',snapshot:snap});
+  applyUndoSnapshot(snap);
+}
+function rejectUndoRequest(){
+  if(!undoRequestPending) { hideUndoModal(); return; }
+  hideUndoModal();
+  undoRequestPending=null;
+  if(gameMode==='online') sendMsg({t:'UNDO_REJECTED'});
+  addLog('↩️ Undo request declined — game continues.','dare');
+  toast('Undo declined. Game continues.');
+  renderTurn();
+}
+
+/* ---------------- Bot ---------------- */
+function botChooseToken(p,dice){
+  const movable=getMovableTokens(p,dice);
+  if(!movable.length) return -1;
+  let best=movable[0], bestScore=-1e9;
+  movable.forEach(ti=>{
+    const sim=simulateLanding(p,ti,dice);
+    let score=Math.random()*4;
+    if(sim.home) score+=120;
+    if(sim.capture) score+=90;
+    if(sim.ladder) score+=55;
+    if(sim.snake) score-=80;
+    if(sim.from===-1) score+=35;
+    if(sim.fin>=51&&sim.fin<56) score+=45;
+    score+=sim.fin*0.6;
+    // danger: opponent within 1-6 behind on main track
+    if(sim.fin>=0&&sim.fin<=50){
+      const abs=absOf(p,sim.fin);
+      if(SAFE_ABS.has(abs)) score+=18;
+      state.players[1-p].tokens.forEach(tp=>{
+        if(tp>=0&&tp<=50){
+          const dist=((abs-absOf(1-p,tp))%52+52)%52;
+          if(dist>=1&&dist<=6) score-=22;
+        }
+      });
+    }
+    if(score>bestScore){ bestScore=score; best=ti; }
+  });
+  return best;
+}
+function scheduleBot(){
+  if(botTimer){ clearTimeout(botTimer); botTimer=null; }
+  if(gameMode!=='bot'||!state||state.paused||state.winner!=null||state.pendingDare) return;
+  if(state.turn!==1||state.players[1].isBot!==true) return;
+  if(state.phase==='roll'){
+    botTimer=setTimeout(()=>{ if(state&&state.turn===1&&state.phase==='roll'&&!state.paused) doRoll(1); },850);
+  } else if(state.phase==='move'){
+    botTimer=setTimeout(()=>{
+      if(!state||state.turn!==1||state.phase!=='move'||state.paused) return;
+      if(state.gameType==='snakes'){ doSnakesMove(1); return; }
+      const t=botChooseToken(1,state.dice);
+      if(t>=0) doMove(1,t);
+    },920);
+  }
+}
+const BOT_CHAT=[
+ 'Nice move! 😎','Hmm… my turn, watch this.','That dare face was priceless. 😂','Rolling… 🤞','I smell a capture coming. ⚔️','Home sweet home soon… 🏠','You are lucky that was a safe square!','Snake? What snake? 🐍😅'
+];
+function nowTime(){ return new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}); }
+
+/* ---------------- Chat ---------------- */
+function currentChatSender(){
+  if(gameMode==='online'&&state) return {idx:myPlayerIdx,name:state.players[myPlayerIdx].name,mine:true};
+  if(gameMode==='bot'&&state) return {idx:0,name:state.players[0].name,mine:true};
+  if(state) return {idx:state.turn,name:state.players[state.turn].name,mine:true};
+  return {idx:0,name:'You',mine:true};
+}
+function sendChatText(text){
+  const clean=String(text||'').trim().slice(0,500);
+  if(!clean) return;
+  const sender=currentChatSender();
+  appendChat({kind:'chat',from:sender.name,text:clean,mine:true,playerIdx:sender.idx,time:nowTime()});
+  if(gameMode==='online') sendMsg({t:'CHAT',text:clean,playerIdx:sender.idx,name:sender.name});
+  if(gameMode==='bot'){
+    later(()=>{
+      const reply=BOT_CHAT[Math.floor(Math.random()*BOT_CHAT.length)];
+      appendChat({kind:'chat',from:'🤖 Bot Buddy',text:reply,mine:false,playerIdx:1,time:nowTime()});
+    },900+Math.random()*700);
+  }
+}
+
+/* ---------------- Pause / admin actions ---------------- */
+function setPaused(v, announce=true){
+  if(!state) return;
+  state.paused=!!v;
+  if(announce) addLog(v?`⏸️ Game <strong>paused</strong> by ${gameMode==='online'?(isHost?'the host':'your opponent'):'a player'}.`:'▶️ Game <strong>resumed</strong>.','dare');
+  renderAll();
+  if(!v) scheduleBot();
+}
+function togglePauseLocal(){
+  if(!state) return;
+  if(gameMode==='online'){
+    if(!isHost){ toast('Only the host can pause/resume in online games.','error'); return; }
+    const nv=!state.paused;
+    sendMsg({t:'PAUSE',paused:nv});
+    setPaused(nv);
+  } else setPaused(!state.paused);
