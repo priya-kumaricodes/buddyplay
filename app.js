@@ -1692,3 +1692,204 @@ async function decryptEnv(env){
   const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:nonce,additionalData:TE.encode('pwf-enc-v1|'+(isHost?'g2h':'h2g'))},sessionRecvKey,ct);
   recvCounter=counter;
   return JSON.parse(TD.decode(pt));
+}
+function peerTarget(){ return isHost ? (activeConn||pendingConn) : conn; }
+function rawSend(str,target){
+  const c=target||peerTarget(); if(!c) return false;
+  try{ c.send(str); return true; }catch(e){ return false; }
+}
+async function sendMsg(obj,target){
+  const c=target||peerTarget(); if(!c) return false;
+  if(obj&&obj.hs===1) return rawSend(JSON.stringify(obj),c);
+  if(sessionSendKey&&handshakeReady){
+    try{ const env=await encryptObj(obj); return rawSend(JSON.stringify(env),c); }
+    catch(e){ failClosed('Encryption failed — connection closed for safety.'); return false; }
+  }
+  return false; // fail closed: never send app data unencrypted
+}
+function isHostActiveRoom(){ return !!(isHost&&(pendingConn||activeConn)); }
+function rateOk(){
+  const now=Date.now();
+  rateTokens=Math.min(30,rateTokens+((now-rateLastRefill)/1000)*10);
+  rateLastRefill=now;
+  if(rateTokens<1) return false;
+  rateTokens--; return true;
+}
+function failClosed(reason){
+  wipeCrypto(); handshakeReady=false; connApproved=false;
+  const wasInGame=!!state&&gameMode==='online';
+  destroyPeer();
+  if(wasInGame){
+    toast('🔒 '+(reason||'Secure connection failed — closed for safety.'),'error');
+    leaveGame(false);
+    return;
+  }
+  if(isHost) setHostStatus('⛔ '+(reason||'Secure connection failed and was closed.'));
+  else setGuestStatus('⛔ '+(reason||'Secure connection failed and was closed.'));
+  const jb=$('joinRoomBtn'); if(jb) jb.disabled=false;
+  const sb=$('startOnlineGameBtn'); if(sb&&isHost){ sb.disabled=true; sb.textContent='🎲 Start Game (waiting…)'; }
+}
+function strike(c,why){
+  const ours=isHost?(c===pendingConn||c===activeConn):(c===conn);
+  if(ours) failClosed(why);
+  else{ try{ c.close(); }catch(e){} }
+}
+function destroyPeer(){
+  intentionalLeave=true;
+  try{ if(conn) conn.close(); }catch(e){}
+  try{ if(activeConn&&activeConn!==conn) activeConn.close(); }catch(e){}
+  try{ if(pendingConn&&pendingConn!==activeConn) pendingConn.close(); }catch(e){}
+  try{ if(peer) peer.destroy(); }catch(e){}
+  peer=null; conn=null; pendingConn=null; activeConn=null;
+  wipeCrypto();
+  setTimeout(()=>{ intentionalLeave=false; },400);
+}
+function wireConnection(c){
+  c.on('data',raw=>{ onWireData(raw,c); });
+  c.on('close',()=>handleConnectionClosed(c));
+  c.on('error',()=>{});
+}
+async function onWireData(raw,c){
+  try{
+    if(typeof raw!=='string'){ strike(c,'Invalid message format — connection closed.'); return; }
+    if(raw.length>MAX_RAW_CHARS){ strike(c,'Oversized message — connection closed.'); return; }
+    if(!rateOk()){ failClosed('Too many messages — connection closed for safety.'); return; }
+    let obj; try{ obj=JSON.parse(raw); }catch(e){ strike(c,'Invalid message — connection closed.'); return; }
+    if(!obj||typeof obj!=='object'){ strike(c); return; }
+    if(obj.enc===1){
+      const expected=isHost?(activeConn||pendingConn):conn;
+      if(c!==expected) return; // ignore strangers completely
+      if(!sessionRecvKey){ strike(c,'Encrypted message before handshake — closed.'); return; }
+      let msg;
+      try{ msg=await decryptEnv(obj); }
+      catch(e){ failClosed('A message failed its security check (tampered or replayed) — connection closed.'); return; }
+      handleSecureMessage(msg,c);
+      return;
+    }
+    if(obj.hs===1){
+      if(isHost) await hostHandshakeStep(obj,c); else await guestHandshakeStep(obj,c);
+      return;
+    }
+    // Any other plaintext after connecting is a protocol violation: fail closed.
+    const connecting=isHost?(c===pendingConn||c===activeConn):(c===conn);
+    if(connecting) failClosed('Unencrypted message received — connection closed for safety.');
+    else strike(c);
+  }catch(e){
+    try{ failClosed('Connection error — closed for safety.'); }catch(_){}
+  }
+}
+function lockRoomAfterFailures(){
+  setHostStatus('⛔ Room locked: too many failed join attempts ('+hsFailedAttempts+'). Create a fresh room and send a new invite link.');
+  destroyPeer();
+  const sb=$('startOnlineGameBtn'); if(sb){ sb.disabled=true; sb.textContent='🎲 Start Game (waiting…)'; }
+}
+function hostHandshakeFail(c,why){
+  hsFailedAttempts++; lastHsFailAt=Date.now();
+  const wasPending=c===pendingConn;
+  if(wasPending) pendingConn=null;
+  try{ c.close(); }catch(e){}
+  wipeCrypto(); handshakeReady=false;
+  if(hsFailedAttempts>=5) lockRoomAfterFailures();
+  else setHostStatus('🛡️ A join attempt failed its security check and was closed ('+hsFailedAttempts+'/5). Room is still live — waiting for your friend.');
+}
+async function hostHandshakeStep(obj,c){
+  if(c!==pendingConn) return;
+  const pq=window.NoblePQ, cv=window.NobleCurves;
+  if(obj.type==='HELLO'){
+    try{
+      const idPub=b64ToBytes(obj.idPub), xPub=b64ToBytes(obj.xPub), kemPub=b64ToBytes(obj.kemPub), nonceG=b64ToBytes(obj.nonce);
+      if(idPub.length!==1952||xPub.length!==32||kemPub.length!==1184||nonceG.length!==32) throw new Error('sizes');
+      hsPeer={idPub,xPub,kemPub};
+      const nonceH=bytesToB64(crypto.getRandomValues(new Uint8Array(32)));
+      const enc=pq.ml_kem768.encapsulate(kemPub);
+      hsKem1Host=enc.sharedSecret;
+      hsTranscript1=['v1',obj.nonce,obj.idPub,obj.xPub,obj.kemPub,nonceH,bytesToB64(idKeys.publicKey),bytesToB64(xKeys.publicKey),bytesToB64(kemKeys.publicKey),bytesToB64(enc.cipherText)].join('|');
+      const sig=pq.ml_dsa65.sign(TE.encode('pwf-hs-host|'+hsTranscript1),idKeys.secretKey);
+      const proof=await hmacBytes(linkSecretBytes,TE.encode('pwf-proof-host|'+hsTranscript1));
+      await sendMsg({hs:1,type:'HELLO_REPLY',idPub:bytesToB64(idKeys.publicKey),xPub:bytesToB64(xKeys.publicKey),kemPub:bytesToB64(kemKeys.publicKey),nonce:nonceH,kemCt:bytesToB64(enc.cipherText),sig:bytesToB64(sig),proof:bytesToB64(proof)},c);
+    }catch(e){ hostHandshakeFail(c); }
+  } else if(obj.type==='HS2'){
+    try{
+      if(!hsPeer||!hsTranscript1||!hsKem1Host) throw new Error('state');
+      const kemCt2=b64ToBytes(obj.kemCt); if(kemCt2.length!==1088) throw new Error('kemct size');
+      hsTranscript2=hsTranscript1+'|'+obj.kemCt;
+      const sig=b64ToBytes(obj.sig);
+      if(sig.length!==3309) throw new Error('sig size');
+      if(!pq.ml_dsa65.verify(sig,TE.encode('pwf-hs-guest|'+hsTranscript2),hsPeer.idPub)) throw new Error('signature');
+      const ssX=cv.x25519.getSharedSecret(xKeys.secretKey,hsPeer.xPub);
+      if(!anyNonZero(ssX)) throw new Error('weak x25519');
+      const ssKem2=pq.ml_kem768.decapsulate(kemCt2,kemKeys.secretKey);
+      await deriveSessionKeys(ssX,hsKem1Host,ssKem2);
+      handshakeReady=true;
+      setHostStatus('🔐 Secure handshake complete. Your friend’s name was sent encrypted — compare the safety emojis, then approve below.');
+    }catch(e){ hostHandshakeFail(c); }
+  } else {
+    hostHandshakeFail(c);
+  }
+}
+async function guestHandshakeStep(obj,c){
+  if(c!==conn) return;
+  const pq=window.NoblePQ, cv=window.NobleCurves;
+  if(obj.type!=='HELLO_REPLY'){ failClosed('Unexpected handshake message — connection closed.'); return; }
+  try{
+    const idPubH=b64ToBytes(obj.idPub), xPubH=b64ToBytes(obj.xPub), kemPubH=b64ToBytes(obj.kemPub);
+    const kemCt1=b64ToBytes(obj.kemCt), sigH=b64ToBytes(obj.sig), proofH=b64ToBytes(obj.proof);
+    if(idPubH.length!==1952||xPubH.length!==32||kemPubH.length!==1184||kemCt1.length!==1088||sigH.length!==3309||proofH.length!==32) throw new Error('sizes');
+    hsTranscript1=['v1',hsMyNonceB64,bytesToB64(idKeys.publicKey),bytesToB64(xKeys.publicKey),bytesToB64(kemKeys.publicKey),obj.nonce,obj.idPub,obj.xPub,obj.kemPub,obj.kemCt].join('|');
+    if(!pq.ml_dsa65.verify(sigH,TE.encode('pwf-hs-host|'+hsTranscript1),idPubH)) throw new Error('host signature');
+    const expectProof=await hmacBytes(linkSecretBytes,TE.encode('pwf-proof-host|'+hsTranscript1));
+    if(!bytesEqual(expectProof,proofH)) throw new Error('link secret proof');
+    const ssKem1=pq.ml_kem768.decapsulate(kemCt1,kemKeys.secretKey);
+    const enc2=pq.ml_kem768.encapsulate(kemPubH);
+    hsTranscript2=hsTranscript1+'|'+bytesToB64(enc2.cipherText);
+    const sigG=pq.ml_dsa65.sign(TE.encode('pwf-hs-guest|'+hsTranscript2),idKeys.secretKey);
+    const ssX=cv.x25519.getSharedSecret(xKeys.secretKey,xPubH);
+    if(!anyNonZero(ssX)) throw new Error('weak x25519');
+    await deriveSessionKeys(ssX,ssKem1,enc2.sharedSecret);
+    handshakeReady=true;
+    const sc=$('guestSafetyCode'); if(sc) sc.textContent=safetyCodeStr;
+    const sb=$('guestSafetyBox'); if(sb) sb.classList.remove('hidden');
+    await sendMsg({hs:1,type:'HS2',kemCt:bytesToB64(enc2.cipherText),sig:bytesToB64(sigG)},c);
+    await sendMsg({t:'INTRO',name:guestPlayerName,customDares:darePool},c);
+    setGuestStatus('🔐 Secure handshake complete.\nRead your 4 safety emojis (above) to the host. The host will approve you only if both phones match.\nWaiting for approval… keep this tab open.');
+  }catch(e){
+    failClosed('Secure handshake failed. Make sure you opened the exact invite link your host sent.');
+  }
+}
+function handleConnectionClosed(c){
+  if(intentionalLeave) return;
+  if(Date.now()-joinRejectedAt<3000&&!state&&!(isHost&&c===activeConn)){
+    if(isHost&&c===pendingConn) pendingConn=null;
+    return;
+  }
+  const ours=isHost?(c===pendingConn||c===activeConn):(c===conn);
+  if(!ours) return;
+  const wasPending=isHost&&c===pendingConn;
+  const wasInGame=!!state&&gameMode==='online';
+  const hadPeerHello=!!hsPeer; const wasHsReady=handshakeReady;
+  wipeCrypto(); handshakeReady=false;
+  if(isHost){
+    if(wasPending){
+      pendingConn=null; pendingGuestInfo=null;
+      const pp=$('pendingJoinPanel'); if(pp) pp.classList.add('hidden');
+      if(hadPeerHello&&!wasHsReady){
+        hsFailedAttempts++; lastHsFailAt=Date.now();
+        if(hsFailedAttempts>=5){ lockRoomAfterFailures(); return; }
+        setHostStatus('🛡️ A join attempt ended before completing its security handshake ('+hsFailedAttempts+'/5). Room is still live — waiting for your friend.');
+      } else {
+        setHostStatus('Guest disconnected before approval. Waiting for a player…');
+      }
+      return;
+    }
+    activeConn=null; conn=null; connApproved=false; roomLocked=false;
+    const pp=$('pendingJoinPanel'); if(pp) pp.classList.add('hidden');
+    setHostStatus('⚠️ Guest disconnected. Game ended — create a new room or ask them to join with a fresh invite link.');
+    const sb=$('startOnlineGameBtn'); if(sb){ sb.disabled=true; sb.textContent='🎲 Start Game (waiting…)'; }
+  }
+  if(wasInGame){
+    toast('⚠️ Your opponent disconnected. Returning to lobby…','error');
+    leaveGame(false);
+  } else if(!isHost){
+    setGuestStatus('Connection closed. If you were rejected, ask the host to approve your retry — or open a fresh invite link and join again.');
+    const jb=$('joinRoomBtn'); if(jb) jb.disabled=false;
+  }
