@@ -2029,3 +2029,363 @@ function approveGuest(){
   setHostStatus('✅ '+pendingGuestInfo.name+' approved and connected! 🔐\nPick/confirm colours, then press Start Game when you are both ready.');
   toast('✅ '+pendingGuestInfo.name+' approved. Secure connection established.','success');
   pendingGuestInfo=null;
+}
+function rejectGuest(reason){
+  if(!isHost) return;
+  joinRejectedAt=Date.now();
+  const c=pendingConn||activeConn;
+  if(c&&handshakeReady) sendMsg({t:'JOIN_REJECTED',reason:reason||'The host did not approve this request.'},c);
+  if(c) setTimeout(()=>{ try{ c.close(); }catch(e){} },350);
+  pendingConn=null; pendingGuestInfo=null;
+  const pp=$('pendingJoinPanel'); if(pp) pp.classList.add('hidden');
+  wipeCrypto(); handshakeReady=false; connApproved=false;
+  setHostStatus('⛔ Join request rejected. Room is still live — waiting for your friend…');
+  toast('Request rejected.');
+}
+function cleanDarePoolInput(arr){
+  if(!Array.isArray(arr)) return [];
+  const out=[];
+  for(const d of arr.slice(0,60)){
+    if(!d||typeof d!=='object'||typeof d.text!=='string'||d.text.length>220) continue;
+    const sd=sanitizeDare(d); if(sd) out.push(sd);
+  }
+  return out;
+}
+function initOnlineState(meta){
+  gameMode='online';
+  myPlayerIdx=isHost?0:1;
+  const hc=ALL_COLORS.includes(meta.hostColor)?meta.hostColor:(ALL_COLORS.includes(hostColor)?hostColor:'red');
+  let gc=ALL_COLORS.includes(meta.guestColor)?meta.guestColor:(ALL_COLORS.includes(guestColor)?guestColor:OPPOSITE_COLOR[hc]);
+  if(gc===hc) gc=OPPOSITE_COLOR[hc];
+  hostColor=hc; guestColor=gc;
+  state=createInitialState([
+    {name:meta.hostName||hostPlayerName||'Host',color:hc},
+    {name:meta.guestName||guestPlayerName||'Guest',color:gc}
+  ], meta.seedHex||dareSeedHex||randHex(16), meta.gameNumber||1, meta.gameType||roomGameType);
+  hostPlayerName=state.players[0].name; guestPlayerName=state.players[1].name; roomGameType=state.gameType;
+  rollHistory={}; pendingDiceProto=null;
+  logs=[]; chatMessages=[]; chatUnread=0; renderChat();
+  resetTransientUI();
+}
+function resetTransientUI(){
+  clearAllTimers();
+  resetUndo();
+  rolling=false; rematchMe=false; rematchPeer=false;
+  pendingDiceProto=null;
+  lastSeenDareId=null; dareModalDismissedId=null;
+  const wm=$('winModal'); if(wm) wm.classList.remove('open');
+  const dm=$('dareModal'); if(dm) dm.classList.remove('open');
+  const rb=$('rematchBtn'); if(rb){ rb.disabled=false; rb.textContent='🔄 Rematch (Both Ready)'; }
+  const rs=$('rematchStatus'); if(rs) rs.textContent='';
+  switchTab('chatPanel');
+}
+function enterGameScreen(){
+  $('lobbyScreen').classList.add('hidden');
+  $('gameScreen').classList.remove('hidden');
+  const chip=$('gameRoomChip');
+  if(chip) chip.textContent = gameMode==='online' ? ('🔐 Encrypted • '+gameTypeLabel(state.gameType)) : (gameTypeLabel(state.gameType)+' • '+(gameMode==='bot'?'Vs Bot':'Pass & Play'));
+  const cs=$('connStatusText');
+  if(cs) cs.textContent = gameMode==='online' ? '🔐 Encrypted • Connected' : '● Local game';
+  renderChat(); renderAll();
+  window.scrollTo({top:0,behavior:'smooth'});
+  const kick=$('kickBtn'); if(kick) kick.classList.toggle('hidden', !(gameMode==='online'&&isHost));
+}
+function startOnlineGameHost(){
+  if(!isHost||!handshakeReady||!connApproved||!guestColor){ toast('Waiting for approval, the secure handshake and your friend’s colour choice…','error'); return; }
+  initOnlineState({hostName:hostPlayerName,guestName:guestPlayerName,gameNumber:1,seedHex:dareSeedHex});
+  sendMsg({t:'GAME_START',hostName:hostPlayerName,guestName:guestPlayerName,darePool:darePool,gameNumber:1,hostColor:hostColor,guestColor:guestColor,gameType:roomGameType});
+  enterGameScreen();
+  appendChat({kind:'system',text:`🔐 ${gameTypeLabel(state.gameType)} — Private encrypted game started. ${state.players[0].name} (${colorLabel(state.players[0].color)}) vs ${state.players[1].name} (${colorLabel(state.players[1].color)}). Good luck!`,time:nowTime()});
+  playSound('home');
+  renderAll();
+}
+/* ---- Fair dice: fresh commit-reveal for every roll ---- */
+async function commitForRoll(seq,player,rRollerBytes){
+  const h=await sha256Bytes(concatBytes(TE.encode('pwf-dice-commit|'+seq+'|'+player+'|'),rRollerBytes));
+  return bytesToB64(h);
+}
+async function computeDiceValue(rRollerBytes,rOtherBytes,seq,player){
+  const material=await sha256Bytes(concatBytes(TE.encode('pwf-dice-value|'+seq+'|'+player+'|'),rRollerBytes,rOtherBytes));
+  for(let idx=0;;idx++){
+    const block=await sha256Bytes(concatBytes(material,TE.encode(':'+idx)));
+    for(let i=0;i<block.length;i++){ if(block[i]<252) return (block[i]%6)+1; }
+  }
+}
+function diceWatchdog(seq){
+  later(()=>{
+    if(pendingDiceProto&&pendingDiceProto.seq===seq&&!pendingDiceProto.done&&state&&gameMode==='online'){
+      toast('⌛ That dice roll never completed — closing for safety.','error');
+      failClosed('Dice roll did not complete (opponent disconnected or tampered).');
+    }
+  },25000);
+}
+function finishRollLocal(p,value){
+  pendingDiceProto=null;
+  animateDice(value,480);
+  later(()=>{ if(state&&state.phase==='roll'&&state.turn===p) applyRollResult(p,value); },510);
+}
+function handleSecureMessage(msg,c){
+  if(!msg||typeof msg!=='object'||typeof msg.t!=='string'||msg.t.length>40) return;
+  const senderIdx=isHost?1:0;
+  if(isHost&&!connApproved&&msg.t!=='INTRO') return;
+  if(!isHost&&!connApproved&&msg.t!=='JOIN_REJECTED'&&msg.t!=='JOIN_APPROVED') return;
+  switch(msg.t){
+    case 'INTRO': {
+      if(!isHost||connApproved) return;
+      const gName=sanitizeName(msg.name,'Guest');
+      pendingGuestInfo={name:gName,customDares:cleanDarePoolInput(msg.customDares)};
+      guestPlayerName=gName;
+      $('pendingGuestName').textContent=gName;
+      const scode=$('pendingSafetyCode'); if(scode) scode.textContent=safetyCodeStr;
+      const chk=$('safetyConfirmChk'); if(chk) chk.checked=false;
+      const ab=$('approveGuestBtn'); if(ab) ab.disabled=true;
+      $('pendingJoinPanel').classList.remove('hidden');
+      setHostStatus('🛡️ '+gName+' is requesting to join.\nCompare the 4 safety emojis with your friend, tick the box, then approve — only if it really is your friend!');
+      playSound('dare');
+      toast('🛡️ Join request from '+gName+'. Compare safety emojis, then approve in the Admin Portal.');
+      break;
+    }
+    case 'JOIN_APPROVED': {
+      if(isHost||connApproved) return;
+      hostPlayerName=sanitizeName(msg.hostName,'Host');
+      const clean=cleanDarePoolInput(msg.darePool);
+      if(clean.length) darePool=clean;
+      renderDareLists();
+      connApproved=true;
+      hostColor=ALL_COLORS.includes(msg.hostColor)?msg.hostColor:'red';
+      roomGameType=msg.gameType==='snakes'?'snakes':'ludo';
+      selectedGameType=roomGameType; updateGameChoiceUI();
+      guestChosenColor=OPPOSITE_COLOR[hostColor];
+      const gp=$('guestColorPanel'); if(gp) gp.classList.remove('hidden');
+      paintColorChoices();
+      setGuestStatus('✅ '+hostPlayerName+' approved you! 🔐\nRead your safety emojis to the host if you have not yet, pick your colour below, then wait for the host to press Start.');
+      playSound('pop');
+      toast('✅ '+hostPlayerName+' approved you. Secure connection established.','success');
+      if(guestChosenColor) sendMsg({t:'COLOR_CHOICE',color:guestChosenColor});
+      break;
+    }
+    case 'JOIN_REJECTED': {
+      if(isHost||connApproved) return;
+      joinRejectedAt=Date.now();
+      const reason=typeof msg.reason==='string'?msg.reason.slice(0,200):'The host did not approve this request.';
+      setGuestStatus('⛔ Join rejected: '+reason+'\nAsk the host to double-check the invite link, then join again with a fresh link.');
+      toast('⛔ '+reason,'error');
+      const jb=$('joinRoomBtn'); if(jb) jb.disabled=false;
+      wipeCrypto(); handshakeReady=false;
+      setTimeout(()=>{ try{ if(conn) conn.close(); }catch(e){} },400);
+      break;
+    }
+    case 'HOST_COLOR': {
+      if(isHost||!connApproved) return;
+      if(!ALL_COLORS.includes(msg.color)) return;
+      hostColor=msg.color;
+      if(guestChosenColor===hostColor){
+        guestChosenColor=OPPOSITE_COLOR[hostColor];
+        sendMsg({t:'COLOR_CHOICE',color:guestChosenColor});
+      }
+      paintColorChoices();
+      const hint=$('guestColorHint');
+      if(hint) hint.textContent=(hostPlayerName||'Host')+' chose '+colorLabel(hostColor)+' — pick any other colour.';
+      setGuestStatus('🎨 '+(hostPlayerName||'Host')+' changed to '+colorLabel(hostColor)+'. Your colour: '+colorLabel(guestChosenColor)+'. Waiting for host to start…');
+      break;
+    }
+    case 'COLOR_CHOICE': {
+      if(!isHost||!connApproved) return;
+      const col=msg.color;
+      if(!ALL_COLORS.includes(col)||col===hostColor){
+        sendMsg({t:'COLOR_REJECTED',color:col},c);
+        updateStartButton();
+        break;
+      }
+      guestColor=col;
+      paintColorChoices();
+      updateStartButton();
+      setHostStatus('✅ '+guestPlayerName+' is approved & connected as '+colorLabel(guestColor)+'.\nYou play '+colorLabel(hostColor)+'. Press Start Game when ready.');
+      toast('🎨 '+guestPlayerName+' chose '+colorLabel(guestColor)+' tokens.','success');
+      break;
+    }
+    case 'COLOR_REJECTED': {
+      if(isHost||!connApproved) return;
+      guestChosenColor=null;
+      paintColorChoices();
+      setGuestStatus('🎨 That colour was just taken by '+(hostPlayerName||'the host')+'. Please tap another colour above.');
+      toast('🎨 Colour taken — please choose another.','error');
+      break;
+    }
+    case 'GAME_START': {
+      if(isHost||!connApproved) return;
+      if(typeof msg.hostName!=='string'||typeof msg.guestName!=='string'||msg.hostName.length>40||msg.guestName.length>40) return;
+      const gn=Number.isInteger(msg.gameNumber)&&msg.gameNumber>=1&&msg.gameNumber<=1000?msg.gameNumber:1;
+      const clean=cleanDarePoolInput(msg.darePool);
+      if(clean.length) darePool=clean;
+      renderDareLists();
+      initOnlineState({hostName:msg.hostName,guestName:msg.guestName,gameNumber:gn,hostColor:msg.hostColor,guestColor:msg.guestColor,gameType:msg.gameType,seedHex:dareSeedHex});
+      enterGameScreen();
+      appendChat({kind:'system',text:`🔐 ${gameTypeLabel(state.gameType)} — Private encrypted game started. ${state.players[0].name} (${colorLabel(state.players[0].color)}) vs ${state.players[1].name} (${colorLabel(state.players[1].color)}). Good luck!`,time:nowTime()});
+      playSound('home');
+      renderAll();
+      break;
+    }
+    case 'CHAT': {
+      if(!connApproved||!state) return;
+      if(typeof msg.text!=='string') return;
+      const text=msg.text.slice(0,500);
+      const fromName=state.players[senderIdx].name;
+      appendChat({kind:'chat',from:fromName,text:cleanTextCtrl(text),mine:false,playerIdx:senderIdx,time:nowTime()});
+      if(activeTab!=='chatPanel') toast('💬 '+fromName+': '+text);
+      break;
+    }
+    case 'DICE_COMMIT': {
+      if(!state||gameMode!=='online'||!connApproved) return;
+      const p=senderIdx;
+      let commitBytes; try{ commitBytes=b64ToBytes(msg.commit); }catch(e){ failClosed('Invalid dice commitment — closed.'); return; }
+      if(commitBytes.length!==32){ failClosed('Invalid dice commitment — closed.'); return; }
+      if(p!==state.turn) return; // sender is authenticated by the encrypted channel; p is authoritative
+      if(!Number.isInteger(msg.seq)||msg.seq!==state.rngCalls) return;
+      if(state.phase!=='roll'||state.paused||state.winner!=null||pendingDiceProto) return;
+      const hist=rollHistory[msg.seq];
+      const rOtherB64=(hist&&hist.player===p)?hist.rOther:bytesToB64(crypto.getRandomValues(new Uint8Array(32)));
+      pendingDiceProto={seq:msg.seq,player:p,role:'other',rOwn:rOtherB64,commit:msg.commit,done:false};
+      sendMsg({t:'DICE_VALUE',seq:msg.seq,val:rOtherB64});
+      diceWatchdog(msg.seq);
+      break;
+    }
+    case 'DICE_VALUE': {
+      if(!state||gameMode!=='online'||!connApproved) return;
+      const pd=pendingDiceProto;
+      if(!pd||pd.role!=='roller'||msg.seq!==pd.seq||pd.done) return;
+      handleDiceValue(pd,msg);
+      break;
+    }
+    case 'DICE_REVEAL': {
+      if(!state||gameMode!=='online'||!connApproved) return;
+      const pd=pendingDiceProto;
+      if(!pd||pd.role!=='other'||msg.seq!==pd.seq||pd.done) return;
+      handleDiceReveal(pd,msg);
+      break;
+    }
+    case 'MOVE_SNAKES': {
+      if(!state||gameMode!=='online'||!connApproved||state.gameType!=='snakes') return;
+      const p=senderIdx;
+      if(msg.player!==p||state.turn!==p||state.phase!=='move'||state.dice==null) return;
+      performSnakesMove(p);
+      break;
+    }
+    case 'MOVE': {
+      if(!state||gameMode!=='online'||!connApproved||state.gameType!=='ludo') return;
+      const p=senderIdx;
+      if(msg.player!==p||state.turn!==p||state.phase!=='move'||state.dice==null) return;
+      if(!Number.isInteger(msg.token)||msg.token<0||msg.token>3) return;
+      performMove(p,msg.token);
+      break;
+    }
+    case 'CHALLENGE_TEXT': {
+      if(!state||!state.pendingDare||gameMode!=='online'||!connApproved) return;
+      if(senderIdx!==state.pendingDare.by) return;
+      if(typeof msg.text!=='string'||msg.text.length>220) return;
+      applyChallengeText(msg.text,msg.kind==='truth'?'truth':'dare');
+      break;
+    }
+    case 'DARE_CLAIM': {
+      if(!state||!state.pendingDare||gameMode!=='online'||!connApproved) return;
+      if(senderIdx===state.pendingDare.victim) applyDareClaim();
+      break;
+    }
+    case 'DARE_CONFIRM': {
+      if(!state||!state.pendingDare||gameMode!=='online'||!connApproved) return;
+      if(senderIdx===state.pendingDare.by) applyDareConfirm(msg.confirmed===true);
+      break;
+    }
+    case 'DARE_SKIP': {
+      if(!state||!state.pendingDare||gameMode!=='online'||!connApproved) return;
+      if(senderIdx===state.pendingDare.victim) applyDareSkip();
+      break;
+    }
+    case 'DARE_ADMIN_RESOLVE': {
+      if(!state||!state.pendingDare||gameMode!=='online'||!connApproved) return;
+      if(isHost) return; // only the guest accepts this from the host; a guest-sent one is dropped
+      applyDareAdminResolve();
+      break;
+    }
+    case 'DARE_POOL_ADD': {
+      if(!connApproved&&!handshakeReady) return;
+      if(!msg.dare||typeof msg.dare!=='object'||typeof msg.dare.text!=='string'||msg.dare.text.length>220) return;
+      const d=sanitizeDare(msg.dare);
+      if(d&&!darePool.some(x=>x.id===d.id||x.text.toLowerCase()===d.text.toLowerCase())&&darePool.length<60){ darePool.push(d); renderDareLists(); }
+      break;
+    }
+    case 'DARE_POOL_REMOVE': {
+      if(!connApproved&&!handshakeReady) return;
+      if(typeof msg.id!=='string'||msg.id.length>40) return;
+      darePool=darePool.filter(x=>x.id!==msg.id); renderDareLists();
+      break;
+    }
+    case 'DARE_POOL_RESET': {
+      if(!connApproved&&!handshakeReady) return;
+      darePool=defaultDarePool(); renderDareLists();
+      break;
+    }
+    case 'PAUSE': {
+      if(!state||gameMode!=='online'||isHost||!connApproved) return;
+      if(msg.paused!==true&&msg.paused!==false) return;
+      setPaused(msg.paused,false);
+      break;
+    }
+    case 'ADMIN_FORCE_PASS': {
+      if(!state||gameMode!=='online'||isHost||!connApproved) return;
+      if(state.pendingDare||state.phase==='animating'||state.winner!=null) return;
+      toast('⏭️ Host force-passed the turn.');
+      endTurn(state.turn);
+      break;
+    }
+    case 'UNDO_REQUEST': {
+      if(!state||gameMode!=='online'||!connApproved) return;
+      if(state.winner!=null) return;
+      undoRequestPending={by:senderIdx};
+      showUndoModal(senderIdx);
+      break;
+    }
+    case 'UNDO_REJECTED': {
+      if(gameMode!=='online'||!connApproved) return;
+      if(!undoRequestPending||undoRequestPending.by!==myPlayerIdx) return;
+      undoRequestPending=null;
+      toast('↩️ Opponent declined the undo.');
+      renderTurn();
+      break;
+    }
+    case 'UNDO_RESTORE': {
+      if(!state||gameMode!=='online'||!connApproved) return;
+      if(!undoRequestPending||undoRequestPending.by!==myPlayerIdx) return;
+      applyUndoSnapshot(msg.snapshot);
+      break;
+    }
+    case 'REMATCH_READY': {
+      if(!state||gameMode!=='online'||!connApproved) return;
+      if(state.winner==null) return;
+      rematchPeer=true;
+      appendChat({kind:'system',text:(isHost?guestPlayerName:hostPlayerName)+' is ready for a rematch! 🔄',time:nowTime()});
+      renderWin();
+      maybeHostStartRematch();
+      break;
+    }
+    case 'START_REMATCH': {
+      if(isHost||!state||!connApproved) return;
+      const gn=Number.isInteger(msg.gameNumber)&&msg.gameNumber>=1&&msg.gameNumber<=1000?msg.gameNumber:((state.gameNumber||1)+1);
+      startRematchLocal(gn);
+      break;
+    }
+    case 'KICKED': {
+      if(isHost) return;
+      toast('⛔ The host closed the room. Returning to lobby…','error');
+      setTimeout(()=>leaveGame(false),700);
+      break;
+    }
+    case 'BYE': {
+      if(!connApproved&&!state) return;
+      toast('⚠️ Your opponent left the game. Returning to lobby…','error');
+      setTimeout(()=>leaveGame(false),500);
+      break;
+    }
+    default:
+      return; // unknown message types are dropped
+  }
