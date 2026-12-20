@@ -1893,3 +1893,139 @@ function handleConnectionClosed(c){
     setGuestStatus('Connection closed. If you were rejected, ask the host to approve your retry — or open a fresh invite link and join again.');
     const jb=$('joinRoomBtn'); if(jb) jb.disabled=false;
   }
+}
+function setHostStatus(text){
+  const el=$('hostStatusText'); if(el) el.textContent=htmlToPlain(text);
+}
+function setGuestStatus(text){
+  const el=$('guestStatusText'); if(el) el.textContent=htmlToPlain(text);
+}
+function inviteMessage(){
+  return '🎲 Join my private Play with Friend game!\nOpen this link: '+inviteLink()+'\n\nThe link itself is the key — keep it private. After you join, read your 4 safety emojis to me so I can approve you. Keep the tab open while we play! 🔐';
+}
+function updateHostRoomUI(){
+  const lt=$('shareLinkText'); if(lt) lt.textContent=inviteLink();
+  $('hostWaitingPanel').classList.remove('hidden');
+  $('createRoomBtn').disabled=true;
+}
+async function createRoom(attempt=0){
+  ensureAudio(); playSound('click');
+  if(peer){ destroyPeer(); await delay(250); }
+  wipeCrypto();
+  const name=sanitizeName($('hostName').value,'Host');
+  hostPlayerName=name;
+  genLinkSecrets();
+  hsFailedAttempts=0; lastHsFailAt=0; roomLocked=false;
+  handshakeReady=false; connApproved=false; guestColor=null; guestChosenColor=null; rollHistory={};
+  roomGameType=selectedGameType;
+  paintColorChoices();
+  if(!window.Peer||!window.NoblePQ||!window.NobleCurves){
+    toast('Online library failed to load. Check your internet and tap Create again — Bot/Pass & Play work offline.','error');
+    setHostStatus('❌ Online library failed to load. Check internet and tap Create again.');
+    return;
+  }
+  try{ genHandshakeKeys(); }catch(e){ toast('Secure key generation failed on this browser.','error'); return; }
+  isHost=true; myPlayerIdx=0; gameMode='online';
+  setHostStatus('Creating your private room…');
+  updateHostRoomUI();
+  let pid;
+  try{ pid=await peerIdFromLink(); peer=new Peer(pid,PEER_CFG); }
+  catch(e){ toast('Failed to create room. Please try again.','error'); return; }
+  peer.on('open',()=>{
+    updateHostRoomUI();
+    setHostStatus('✅ Room is live!\nShare the invite link with your friend in a private chat. Waiting for them to join — you will compare safety emojis and approve them below.');
+    playSound('pop');
+  });
+  peer.on('connection',c=>{
+    if(activeConn||pendingConn||roomLocked){ try{ c.close(); }catch(e){} return; }
+    if(Date.now()-lastHsFailAt<800){ try{ c.close(); }catch(e){} return; }
+    pendingConn=c;
+    wireConnection(c);
+  });
+  peer.on('disconnected',()=>{ setHostStatus('⚠️ Signaling disconnected. Trying to reconnect…'); try{ peer.reconnect(); }catch(e){} });
+  peer.on('error',err=>{
+    const type=err&&err.type;
+    if(type==='unavailable-id'&&attempt<5){
+      toast('That room address was taken — generating a fresh invite link…');
+      try{ peer.destroy(); }catch(e){}
+      peer=null; wipeCrypto();
+      setTimeout(()=>createRoom(attempt+1),350);
+      return;
+    }
+    if(type==='peer-unavailable'){ setHostStatus('⚠️ Peer unavailable.'); return; }
+    if(attempt===0) setHostStatus('⚠️ Connection hiccup. If the invite link above still shows, your friend can still try joining.');
+  });
+}
+async function joinRoom(){
+  ensureAudio(); playSound('click');
+  if(peer){ destroyPeer(); await delay(250); }
+  wipeCrypto();
+  const name=sanitizeName($('guestName').value,'Guest');
+  const pasted=$('joinLinkInput')?$('joinLinkInput').value:'';
+  if(pasted&&String(pasted).trim()&&!parseInviteText(pasted)){
+    toast('That is not a valid invite link. Open the exact link your friend sent.','error');
+    setGuestStatus('❌ Invalid invite link. It should look like the link your host sent (ending with #r=…&k=…). A room code or PIN alone no longer works.');
+    return;
+  }
+  if(!hasLinkSecret()&&!parseInviteText(location.href)){
+    toast('No invite link found. Please open the full invite link your friend sent you.','error');
+    setGuestStatus('❌ No valid invite link found.\nOpen the exact link your host sent — it ends with #r=…&k=… — then add your name and tap join. Short codes and PINs no longer work.');
+    const jb=$('joinRoomBtn'); if(jb) jb.disabled=false;
+    return;
+  }
+  guestPlayerName=name; rollHistory={};
+  handshakeReady=false; connApproved=false; guestColor=null; guestChosenColor=null; hostColor='red';
+  roomGameType='ludo'; selectedGameType='ludo'; updateGameChoiceUI(); paintColorChoices();
+  const gp=$('guestColorPanel'); if(gp) gp.classList.add('hidden');
+  const gsb=$('guestSafetyBox'); if(gsb) gsb.classList.add('hidden');
+  if(!window.Peer||!window.NoblePQ||!window.NobleCurves){
+    toast('Online library failed to load. Check your internet and try again.','error');
+    setGuestStatus('❌ Online library failed to load. Check your internet, then tap Request to Join again.');
+    return;
+  }
+  try{ genHandshakeKeys(); }catch(e){ toast('Secure key generation failed on this browser.','error'); return; }
+  hsMyNonceB64=bytesToB64(crypto.getRandomValues(new Uint8Array(32)));
+  isHost=false; myPlayerIdx=1; gameMode='online';
+  $('joinRoomBtn').disabled=true;
+  setGuestStatus('Connecting securely to the host…');
+  try{ peer=new Peer(PEER_CFG); }
+  catch(e){ toast('Failed to join. Please try again.','error'); $('joinRoomBtn').disabled=false; return; }
+  peer.on('open',async()=>{
+    setGuestStatus('Found the room. Starting the secure handshake…');
+    let pid; try{ pid=await peerIdFromLink(); }catch(e){ failClosed('Invalid invite link.'); return; }
+    const c=peer.connect(pid,{reliable:true});
+    conn=c;
+    wireConnection(c);
+    c.on('open',async()=>{
+      await sendMsg({hs:1,type:'HELLO',idPub:bytesToB64(idKeys.publicKey),xPub:bytesToB64(xKeys.publicKey),kemPub:bytesToB64(kemKeys.publicKey),nonce:hsMyNonceB64},c);
+      setGuestStatus('⏳ Secure handshake sent. Waiting for the host… Keep this tab open.');
+    });
+  });
+  peer.on('error',err=>{
+    const type=err&&err.type;
+    if(type==='peer-unavailable'){
+      setGuestStatus('❌ Room not found. The host may be offline, or this invite link is old. Ask your friend to create a fresh room and send a new link.');
+      toast('Room not found — host is offline or invite link expired.','error');
+      $('joinRoomBtn').disabled=false;
+      wipeCrypto();
+    }
+  });
+}
+function approveGuest(){
+  if(!isHost||!pendingConn||!pendingGuestInfo||!handshakeReady) return;
+  const chk=$('safetyConfirmChk');
+  if(chk&&!chk.checked){ toast('First compare the safety emojis with your friend.','error'); return; }
+  activeConn=pendingConn; conn=activeConn; pendingConn=null;
+  connApproved=true; roomLocked=true;
+  const customs=Array.isArray(pendingGuestInfo.customDares)?pendingGuestInfo.customDares:[];
+  customs.forEach(cd=>{
+    const sd=sanitizeDare(cd);
+    if(sd&&!darePool.some(d=>d.text.toLowerCase()===sd.text.toLowerCase())&&darePool.length<60) darePool.push(sd);
+  });
+  renderDareLists();
+  sendMsg({t:'JOIN_APPROVED',hostName:hostPlayerName,darePool:darePool,hostColor:hostColor,gameType:roomGameType},activeConn);
+  $('pendingJoinPanel').classList.add('hidden');
+  playSound('pop');
+  setHostStatus('✅ '+pendingGuestInfo.name+' approved and connected! 🔐\nPick/confirm colours, then press Start Game when you are both ready.');
+  toast('✅ '+pendingGuestInfo.name+' approved. Secure connection established.','success');
+  pendingGuestInfo=null;
