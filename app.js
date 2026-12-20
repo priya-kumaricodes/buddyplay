@@ -2389,3 +2389,20 @@ function handleSecureMessage(msg,c){
     default:
       return; // unknown message types are dropped
   }
+}
+async function handleDiceValue(pd,msg){
+  try{
+    const rOtherBytes=b64ToBytes(msg.val);
+    if(rOtherBytes.length!==32){ failClosed('Invalid dice value — closed.'); return; }
+    pd.rOther=msg.val; pd.done=true;
+    rollHistory[pd.seq]={rRoller:pd.rOwn,rOther:msg.val,value:null,player:pd.player};
+    await sendMsg({t:'DICE_REVEAL',seq:pd.seq,val:pd.rOwn});
+    const value=await computeDiceValue(b64ToBytes(pd.rOwn),rOtherBytes,pd.seq,pd.player);
+    rollHistory[pd.seq].value=value;
+    if(state) state.rngCalls++;
+    await animateDice(value,600);
+    if(state&&state.phase==='roll'&&state.turn===pd.player) applyRollResult(pd.player,value);
+    rolling=false;
+    pendingDiceProto=null;
+    renderTurn();
+  }catch(e){ failClosed('Dice protocol failed — closed.'); }
