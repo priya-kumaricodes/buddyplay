@@ -2406,3 +2406,139 @@ async function handleDiceValue(pd,msg){
     pendingDiceProto=null;
     renderTurn();
   }catch(e){ failClosed('Dice protocol failed — closed.'); }
+}
+async function handleDiceReveal(pd,msg){
+  try{
+    const rRollerBytes=b64ToBytes(msg.val);
+    if(rRollerBytes.length!==32){ failClosed('Invalid dice reveal — closed.'); return; }
+    const expectCommit=await commitForRoll(pd.seq,pd.player,rRollerBytes);
+    if(expectCommit!==pd.commit){ failClosed('Dice reveal did not match its commitment — closed.'); return; }
+    pd.done=true;
+    const value=await computeDiceValue(rRollerBytes,b64ToBytes(pd.rOwn),pd.seq,pd.player);
+    rollHistory[pd.seq]={rRoller:msg.val,rOther:pd.rOwn,value:value,player:pd.player};
+    if(state) state.rngCalls++;
+    finishRollLocal(pd.player,value);
+  }catch(e){ failClosed('Dice protocol failed — closed.'); }
+}
+function cleanTextCtrl(text){
+  return String(text||'').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g,'');
+}
+// Backwards-compatible alias (older internal callers)
+function handlePeerMessage(msg,c){ return handleSecureMessage(msg,c); }
+
+
+/* ---------------- Local / Bot start ---------------- */
+function startLocalGame(mode){
+  ensureAudio(); playSound('click');
+  destroyPeer();
+  gameMode=mode;
+  isHost=false; myPlayerIdx=0; connApproved=false; handshakeReady=false;
+  roomCode=null; wipeCrypto(); linkRoomIdBytes=null; linkSecretBytes=null; rollHistory={};
+  const p1=sanitizeName($('soloName').value||$('hostName').value,'Player 1');
+  const p2= mode==='bot' ? 'Bot Buddy' : sanitizeName($('localP2Name').value,'Player 2');
+  const seed=randHex(16);
+  const c1=ALL_COLORS.includes(quickP1Color)?quickP1Color:'red';
+  let c2;
+  if(mode==='bot'){
+    const rem=ALL_COLORS.filter(c=>c!==c1);
+    c2=rem[Math.floor(Math.random()*rem.length)];
+  } else {
+    c2=(ALL_COLORS.includes(quickP2Color)&&quickP2Color!==c1)?quickP2Color:OPPOSITE_COLOR[c1];
+  }
+  state=createInitialState([
+    {name:p1,color:c1,isBot:false},
+    {name:p2,color:c2,isBot:mode==='bot'}
+  ],seed,1,selectedGameType);
+  logs=[]; chatMessages=[]; chatUnread=0; renderChat();
+  resetTransientUI();
+  enterGameScreen();
+  appendChat({kind:'system',text: mode==='bot' ? `🤖 ${gameTypeLabel(state.gameType)} vs Bot started. You are ${colorLabel(state.players[0].color)}, Bot chose ${colorLabel(state.players[1].color)}. First turn: ${state.players[state.turn].name}.` : `📱 ${gameTypeLabel(state.gameType)} Pass & Play started. ${state.players[0].name} (${colorLabel(state.players[0].color)}) vs ${state.players[1].name} (${colorLabel(state.players[1].color)}). Pass the device after your turn!`,time:nowTime()});
+  addLog(`🎲 ${mode==='bot'?'Bot game':'Pass & Play'} started. Fair dice ID ${esc(fairFingerprint())}.`,'home');
+  addLog(`👑 <strong>${esc(state.players[state.turn].name)}</strong> starts first.`,'home');
+  if(mode==='bot') later(()=>appendChat({kind:'chat',from:'🤖 Bot Buddy',text:state.gameType==='snakes'?`Hey ${p1}! Snakes & Ladders time — dodge the snakes, climb the ladders… and Truth/Dare whenever there's drama! 🐍🪜`:`Hey ${p1}! One rule here: cut my token or I cut yours — Truth or Dare time! 😎`,mine:false,playerIdx:1,time:nowTime()}),650);
+  renderAll();
+  if(mode==='bot') scheduleBot();
+}
+
+/* ---------------- Rematch ---------------- */
+let rematchMe=false, rematchPeer=false;
+function startRematchLocal(nextGame){
+  if(!state) return;
+  const names=state.players.map(p=>({name:p.name,color:p.color,isBot:p.isBot}));
+  const gt=state.gameType;
+  const seedStr=state.seedStr;
+  const poolSnapshot=darePool.slice();
+  state=createInitialState(names,seedStr,nextGame,gt);
+  if(gameMode==='online'){ rollHistory={}; pendingDiceProto=null; }
+  resetUndo();
+  darePool=poolSnapshot; renderDareLists();
+  rematchMe=false; rematchPeer=false;
+  lastSeenDareId=null; dareModalDismissedId=null;
+  const wm=$('winModal'); if(wm) wm.classList.remove('open');
+  const dm=$('dareModal'); if(dm) dm.classList.remove('open');
+  appendChat({kind:'system',text:`🔄 Rematch — Game #${nextGame}! ${state.players[state.turn].name} starts first this time.`,time:nowTime()});
+  addLog(`🔄 Rematch Game #${nextGame} started fairly. <strong>${esc(state.players[state.turn].name)}</strong> first.`,'home');
+  rolling=false;
+  renderAll();
+  if(gameMode==='bot') scheduleBot();
+}
+function maybeHostStartRematch(){
+  if(gameMode!=='online'||!isHost||!state) return;
+  if(rematchMe&&rematchPeer){
+    const next=(state.gameNumber||1)+1;
+    sendMsg({t:'START_REMATCH',gameNumber:next});
+    startRematchLocal(next);
+  }
+}
+function rematchClicked(){
+  playSound('click');
+  if(gameMode!=='online'){
+    if(state) startRematchLocal((state.gameNumber||1)+1);
+    return;
+  }
+  if(rematchMe) return;
+  rematchMe=true;
+  sendMsg({t:'REMATCH_READY',gameNumber:state?state.gameNumber:1});
+  const rb=$('rematchBtn'); if(rb){ rb.disabled=true; rb.textContent='✓ You’re Ready — Waiting…'; }
+  renderWin();
+  maybeHostStartRematch();
+}
+
+/* ---------------- Leave / reset ---------------- */
+function leaveGame(notify=true){
+  const wasOnline=gameMode==='online';
+  if(notify&&wasOnline) { try{sendMsg({t:'BYE'});}catch(e){} }
+  clearAllTimers();
+  destroyPeer();
+  state=null; logs=[]; chatMessages=[]; chatUnread=0;
+  isHost=false; myPlayerIdx=null; connApproved=false; handshakeReady=false;
+  wipeCrypto(); linkRoomIdBytes=null; linkSecretBytes=null; rollHistory={};
+  const _gsb=$('guestSafetyBox'); if(_gsb) _gsb.classList.add('hidden');
+  pendingGuestInfo=null; rematchMe=false; rematchPeer=false;
+  guestColor=null; guestChosenColor=null; selectedGameType='ludo'; roomGameType='ludo'; updateGameChoiceUI(); paintColorChoices();
+  const gp=$('guestColorPanel'); if(gp) gp.classList.add('hidden');
+  resetUndo(); stopChatTitleFlash();
+  gameMode='local';
+  $('gameScreen').classList.add('hidden');
+  $('winModal').classList.remove('open');
+  $('dareModal').classList.remove('open');
+  $('lobbyScreen').classList.remove('hidden');
+  $('hostWaitingPanel').classList.add('hidden');
+  $('pendingJoinPanel').classList.add('hidden');
+  const sb=$('startOnlineGameBtn'); if(sb){ sb.disabled=true; sb.textContent='🎲 Start Game (waiting…)'; }
+  const cb=$('createRoomBtn'); if(cb) cb.disabled=false;
+  const jb=$('joinRoomBtn'); if(jb) jb.disabled=false;
+  setHostStatus('<span class="spinner"></span>Waiting for your friend to join…');
+  setGuestStatus('No room joined yet. Open your friend’s invite link, add your name, and tap join.');
+  window.scrollTo({top:0,behavior:'smooth'});
+  if(notify&&wasOnline) toast('Left the game. The room is closed.');
+}
+
+/* ---------------- Tabs ---------------- */
+function switchTab(panelId){
+  activeTab=panelId;
+  $$('.tab-btn').forEach(b=>b.classList.toggle('active', b.dataset.tab===panelId));
+  ['chatPanel','darePanel','adminPanel'].forEach(id=>{
+    const el=$(id); if(el) el.classList.toggle('hidden', id!==panelId);
+  });
+  if(panelId==='chatPanel'){ chatUnread=0; stopChatTitleFlash(); renderChat(); }
