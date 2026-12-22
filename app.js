@@ -2542,3 +2542,167 @@ function switchTab(panelId){
     const el=$(id); if(el) el.classList.toggle('hidden', id!==panelId);
   });
   if(panelId==='chatPanel'){ chatUnread=0; stopChatTitleFlash(); renderChat(); }
+}
+
+/* ---------------- Delete my data ---------------- */
+function deleteMyData(){
+  try{ localStorage.removeItem('pwfDiceColor'); localStorage.removeItem('pwfMusicOn'); }catch(e){}
+  try{ sessionStorage.clear(); }catch(e){}
+  darePool=[]; renderDareLists();
+  chatMessages=[]; chatUnread=0; renderChat();
+  wipeCrypto(); linkRoomIdBytes=null; linkSecretBytes=null; rollHistory={};
+  const clearIds=['hostName','guestName','soloName','localP2Name','joinLinkInput','newDareText','newDareTextGame','chatInput'];
+  clearIds.forEach(id=>{ const el=$(id); if(el) el.value=''; });
+  if(state&&gameMode==='online'){ leaveGame(false); }
+  else destroyPeer();
+  toast('🗑️ Everything stored on this device has been deleted.','success');
+  setTimeout(()=>{ try{ location.reload(); }catch(e){} },700);
+}
+
+/* ---------------- Wire up UI ---------------- */
+function bindUI(){
+  $$('.game-choice').forEach(el=>el.addEventListener('click',()=>{
+    if(gameMode==='online'&&!isHost&&conn){ toast('Online me host ki chosen game chalegi. 🎮','error'); return; }
+    setSelectedGameType(el.dataset.gameType); playSound('click');
+  }));
+  $('createRoomBtn').addEventListener('click',()=>createRoom(0));
+  $('joinRoomBtn').addEventListener('click',()=>joinRoom());
+  $('joinLinkInput').addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); joinRoom(); }});
+  $('approveGuestBtn').addEventListener('click',approveGuest);
+  $('safetyConfirmChk').addEventListener('change',e=>{ $('approveGuestBtn').disabled=!e.target.checked; });
+  $('deleteDataBtn').addEventListener('click',deleteMyData);
+  $('rejectGuestBtn').addEventListener('click',()=>rejectGuest());
+  $('startOnlineGameBtn').addEventListener('click',startOnlineGameHost);
+  $('cancelRoomBtn').addEventListener('click',()=>{
+    if(gameMode==='online') sendMsg({t:'JOIN_REJECTED',reason:'Host cancelled the room.'});
+    leaveGame(false);
+    toast('Room cancelled.');
+  });
+  $('copyInviteBtn').addEventListener('click',()=>{ if(hasLinkSecret()) copyText(inviteMessage(),'Invite message'); else toast('Create a room first to get your invite link.','error'); });
+  $('copyLinkBtn').addEventListener('click',()=>{ if(hasLinkSecret()) copyText(inviteLink(),'Invite link'); else toast('Create a room first to get your invite link.','error'); });
+  const cbg=$('copyInviteBtnGame'); if(cbg) cbg.addEventListener('click',()=>{ if(hasLinkSecret()) copyText(inviteMessage(),'Invite message'); else toast('No invite link in this game.','error'); });
+  $('playBotBtn').addEventListener('click',()=>startLocalGame('bot'));
+  $('playLocalBtn').addEventListener('click',()=>startLocalGame('local'));
+
+  // Dare editor (lobby + game)
+  const wireAdd=(inputId,tagId,btnId,kindId)=>{
+    const add=()=>{
+      const inp=$(inputId); const txt=inp?inp.value:'';
+      const tagEl=$(tagId); const kindEl=$(kindId);
+      const added=addDareLocal(txt, tagEl?tagEl.value:'fun', kindEl?kindEl.value:'dare');
+      if(added&&inp){ inp.value=''; playSound('pop'); toast(added.kind==='truth'?'🤐 Truth added to the library.':'🎯 Dare added to the library.','success'); }
+    };
+    const b=$(btnId); if(b) b.addEventListener('click',add);
+    const inp=$(inputId); if(inp) inp.addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); add(); }});
+  };
+  wireAdd('newDareText','newDareTag','addDareBtnLobby','newDareKind');
+  wireAdd('newDareTextGame',null,'addDareBtnGame','newDareKindGame');
+  $('resetDaresBtnLobby').addEventListener('click',()=>{ resetDaresLocal(true); toast('🗑 Challenge library cleared — players can add their own.'); });
+  document.addEventListener('click',e=>{
+    const cp=e.target.closest('[data-color-pick]');
+    if(cp){ handleColorPick(cp.getAttribute('data-color-group'), cp.getAttribute('data-color-pick')); return; }
+    const del=e.target.closest('[data-delete-dare]');
+    if(del){ removeDareLocal(del.getAttribute('data-delete-dare')); }
+    const tok=e.target.closest('.token.movable');
+    if(tok&&state&&state.phase==='move'){
+      const p=parseInt(tok.getAttribute('data-token-player'),10);
+      const t=parseInt(tok.getAttribute('data-token-idx'),10);
+      if(p===state.turn&&state.gameType==='ludo') doMove(p,t);
+    }
+  });
+
+  // Game controls
+  $('rollBtn').addEventListener('click',()=>{ if(state) doRoll(state.turn); });
+  $('diceScene').addEventListener('click',()=>{ const rb=$('rollBtn'); if(state&&rb&&!rb.disabled) rb.click(); });
+  $('undoBtn').addEventListener('click',requestUndo);
+  $('undoAcceptBtn').addEventListener('click',acceptUndoRequest);
+  $('undoRejectBtn').addEventListener('click',rejectUndoRequest);
+  const dcs=$('diceColorSelect'); if(dcs) dcs.addEventListener('change',e=>applyDiceColor(e.target.value));
+  $('leaveGameBtn').addEventListener('click',()=>leaveGame(true));
+  $('pauseGameBtn').addEventListener('click',togglePauseLocal);
+  $('resumeGameBtn').addEventListener('click',togglePauseLocal);
+  const apb=$('adminPauseBtn'); if(apb) apb.addEventListener('click',togglePauseLocal);
+  const fpb=$('forcePassBtn'); if(fpb) fpb.addEventListener('click',()=>{
+    if(gameMode==='online'&&!isHost){ toast('Host only.','error'); return; }
+    if(gameMode==='online') sendMsg({t:'ADMIN_FORCE_PASS'});
+    forcePassTurn();
+  });
+  const kb=$('kickBtn'); if(kb) kb.addEventListener('click',()=>{
+    if(gameMode!=='online'||!isHost) return;
+    sendMsg({t:'KICKED'});
+    toast('⛔ Room closed. Opponent removed.','error');
+    setTimeout(()=>leaveGame(false),350);
+  });
+  const adb=$('adminResolveDareBtn'); if(adb) adb.addEventListener('click',dareAdminClicked);
+  $('adminTabShortcutBtn').addEventListener('click',()=>switchTab('adminPanel'));
+  $$('.tab-btn').forEach(b=>b.addEventListener('click',()=>switchTab(b.dataset.tab)));
+
+  // Dare modal
+  $('dareDoneBtn').addEventListener('click',dareDoneClicked);
+  $('setChallengeBtn').addEventListener('click',setChallengeClicked);
+  $('customChallengeInput').addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); setChallengeClicked(); }});
+  $('dareSkipBtn').addEventListener('click',dareSkipClicked);
+  $('dareConfirmBtn').addEventListener('click',()=>dareConfirmClicked(true));
+  $('dareRejectBtn').addEventListener('click',()=>dareConfirmClicked(false));
+  $('dareAdminBtn').addEventListener('click',dareAdminClicked);
+  $('dareModalCloseBtn').addEventListener('click',()=>{
+    if(state&&state.pendingDare){ dareModalDismissedId=state.pendingDare.id; renderDare(); }
+  });
+  $('reopenDareBtn').addEventListener('click',()=>{ dareModalDismissedId=null; renderDare(); });
+
+  // Win modal
+  $('rematchBtn').addEventListener('click',rematchClicked);
+  $('winCloseBtn').addEventListener('click',()=>$('winModal').classList.remove('open'));
+  $('winLeaveBtn').addEventListener('click',()=>leaveGame(true));
+
+  // Chat
+  $('chatForm').addEventListener('submit',e=>{
+    e.preventDefault();
+    const inp=$('chatInput'); const v=inp.value; inp.value='';
+    sendChatText(v); inp.focus();
+  });
+
+  // Help / sound
+  $('helpBtn').addEventListener('click',()=>$('helpModal').classList.add('open'));
+  $('closeHelpBtn').addEventListener('click',()=>$('helpModal').classList.remove('open'));
+  $('helpGotItBtn').addEventListener('click',()=>$('helpModal').classList.remove('open'));
+  $('helpModal').addEventListener('click',e=>{ if(e.target.id==='helpModal') $('helpModal').classList.remove('open'); });
+  $('soundToggleBtn').addEventListener('click',()=>{
+    soundOn=!soundOn;
+    $('soundToggleBtn').textContent=soundOn?'🔊 Sound':'🔇 Muted';
+    if(soundOn) playSound('pop');
+  });
+  $('musicToggleBtn').addEventListener('click',()=>setMusic(!musicOn));
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden){ stopMusic(); }
+    else { if(musicOn) startMusic(); if(activeTab==='chatPanel') stopChatTitleFlash(); }
+  });
+  window.addEventListener('focus',()=>{ if(activeTab==='chatPanel') stopChatTitleFlash(); });
+  document.addEventListener('click',()=>{ ensureAudio(); if(musicOn) startMusic(); },{once:true});
+}
+
+/* ---------------- Init ---------------- */
+function init(){
+  $('boardSvgHolder').innerHTML=buildBoardSVG();
+  $('snakesBoardHolder').innerHTML=buildSnakesSVG();
+  buildDiceCube();
+  setDiceFace(6);
+  paintColorChoices();
+  updateMusicBtn();
+  try{ applyDiceColor(localStorage.getItem('pwfDiceColor')||'classic'); }catch(e){}
+  renderDareLists();
+  renderLogs();
+  bindUI();
+  // Private invite link from URL fragment (#r=...&k=...) — never sent to any server.
+  try{
+    if(parseInviteText(location.href)){
+      const jl=$('joinLinkInput'); if(jl) jl.value=location.href;
+      setGuestStatus('🔗 Invite link detected.\nAdd your name, then tap Request to Join Room. You will see 4 safety emojis to read to the host — the host must approve you before anything else is shared.');
+      toast('🔗 Invite link detected. Add your name and join!');
+    } else if(new URLSearchParams(location.search).get('room')){
+      setGuestStatus('⚠️ This looks like an old invite link.\nOld room codes no longer work. Please open the new private invite link your host sends you (ending with #r=…&k=…).');
+    }
+  }catch(e){}
+  switchTab('chatPanel');
+}
+document.addEventListener('DOMContentLoaded',init);
