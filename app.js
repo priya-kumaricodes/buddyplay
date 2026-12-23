@@ -2618,7 +2618,14 @@ function bindUI(){
   $('undoAcceptBtn').addEventListener('click',acceptUndoRequest);
   $('undoRejectBtn').addEventListener('click',rejectUndoRequest);
   const dcs=$('diceColorSelect'); if(dcs) dcs.addEventListener('change',e=>applyDiceColor(e.target.value));
-  $('leaveGameBtn').addEventListener('click',()=>leaveGame(true));
+  $('leaveGameBtn').addEventListener('click',()=>{
+    const inGame = state && state.winner==null && (state.rngCalls>0 || state.players.some(pl=>pl.tokens.some(t=>state.gameType==='snakes' ? t>0 : t>=0)));
+    if(!inGame){ leaveGame(true); return; }
+    playSound('pop'); const lm=$('leaveModal'); if(lm) lm.classList.add('open');
+  });
+  const _clb=$('confirmLeaveBtn'); if(_clb) _clb.addEventListener('click',()=>{ const lm=$('leaveModal'); if(lm) lm.classList.remove('open'); leaveGame(true); });
+  const _keb=$('cancelLeaveBtn'); if(_keb) _keb.addEventListener('click',()=>{ const lm=$('leaveModal'); if(lm) lm.classList.remove('open'); });
+  const _lm=$('leaveModal'); if(_lm) _lm.addEventListener('click',e=>{ if(e.target===_lm) _lm.classList.remove('open'); });
   $('pauseGameBtn').addEventListener('click',togglePauseLocal);
   $('resumeGameBtn').addEventListener('click',togglePauseLocal);
   const apb=$('adminPauseBtn'); if(apb) apb.addEventListener('click',togglePauseLocal);

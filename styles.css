@@ -431,3 +431,11 @@ select.input option{color:#111}
   .dice-wrap{justify-content:center}
   .undo-btn{width:100%}
 }
+
+/* --- layout v3: leave warning styles --- */
+.modal-card.leave-card{text-align:center;max-width:380px}
+.leave-card .leave-icon{font-size:44px;margin-bottom:6px}
+.leave-card p{color:var(--muted);line-height:1.55;margin:8px 0 18px}
+.leave-actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.score-cards{display:none!important}
+#gameRoomChip,#connStatusText,#fairChipText{display:none!important}
