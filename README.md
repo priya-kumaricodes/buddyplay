@@ -1,4 +1,4 @@
-# Play with Friend
+# BuddyPlay
 
 A private, no-download, 2-player online Ludo game built for two friends in
 different cities. It runs entirely in the browser and can be hosted free on
