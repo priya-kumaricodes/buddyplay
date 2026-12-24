@@ -1901,7 +1901,7 @@ function setGuestStatus(text){
   const el=$('guestStatusText'); if(el) el.textContent=htmlToPlain(text);
 }
 function inviteMessage(){
-  return '🎲 Join my private Play with Friend game!\nOpen this link: '+inviteLink()+'\n\nThe link itself is the key — keep it private. After you join, read your 4 safety emojis to me so I can approve you. Keep the tab open while we play! 🔐';
+  return '🎲 Join my private BuddyPlay game!\nOpen this link: '+inviteLink()+'\n\nThe link itself is the key — keep it private. After you join, read your 4 safety emojis to me so I can approve you. Keep the tab open while we play! 🔐';
 }
 function updateHostRoomUI(){
   const lt=$('shareLinkText'); if(lt) lt.textContent=inviteLink();
