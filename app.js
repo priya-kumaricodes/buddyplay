@@ -2614,6 +2614,9 @@ function bindUI(){
   // Game controls
   $('rollBtn').addEventListener('click',()=>{ if(state) doRoll(state.turn); });
   $('diceScene').addEventListener('click',()=>{ const rb=$('rollBtn'); if(state&&rb&&!rb.disabled) rb.click(); });
+  const _sb=$('settingsBtn');
+  if(_sb) _sb.addEventListener('click',e=>{ e.stopPropagation(); document.querySelector('.top-actions').classList.toggle('open'); });
+  document.addEventListener('click',e=>{ const ta=document.querySelector('.top-actions'); if(ta&&ta.classList.contains('open')&&!ta.contains(e.target)) ta.classList.remove('open'); });
   $('undoBtn').addEventListener('click',requestUndo);
   $('undoAcceptBtn').addEventListener('click',acceptUndoRequest);
   $('undoRejectBtn').addEventListener('click',rejectUndoRequest);

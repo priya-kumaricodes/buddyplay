@@ -439,3 +439,19 @@ select.input option{color:#111}
 .leave-actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
 .score-cards{display:none!important}
 #gameRoomChip,#connStatusText,#fairChipText{display:none!important}
+
+.settings-btn{display:none}
+@media (min-width:1021px){
+  #topPlayerBar{display:none}
+  .gamebar{margin-bottom:8px}
+}
+@media (max-width:760px){
+  .brand h1{display:none}
+  .topbar-inner{position:relative}
+  .top-actions{flex-wrap:nowrap}
+  .settings-btn{display:inline-flex;align-items:center;gap:6px}
+  .top-actions>*:not(.settings-btn){display:none}
+  .top-actions.open{position:absolute;top:calc(100% + 8px);right:10px;flex-direction:column;align-items:stretch;flex-wrap:nowrap;gap:8px;padding:12px;min-width:200px;border-radius:16px;border:1px solid var(--line);background:rgba(22,17,52,.98);box-shadow:var(--shadow);z-index:70}
+  .top-actions.open>*:not(.settings-btn){display:inline-flex}
+  .top-actions.open .icon-btn{justify-content:flex-start;width:100%}
+}
