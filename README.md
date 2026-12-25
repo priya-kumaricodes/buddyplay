@@ -4,6 +4,8 @@ A private, no-download, 2-player online Ludo game built for two friends in
 different cities. It runs entirely in the browser and can be hosted free on
 Vercel as a static website.
 
+**Live Demo:** <https://buddyplay-three.vercel.app/>
+
 ## Features
 
 - **Private rooms with host approval** — the host creates a room and shares
