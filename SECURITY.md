@@ -1,4 +1,4 @@
-# Security Notes — Play with Friend
+# Security Notes — BuddyPlay
 
 Last reviewed: 25 December 2026. This page explains, in simple words, what is
 protected, what is **not** protected, and what could not be tested. This game is

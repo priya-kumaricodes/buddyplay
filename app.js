@@ -1,6 +1,6 @@
 "use strict";
 /* ============================================================
-   PLAY WITH FRIEND — single-file private 2-player Ludo
+   BUDDYPLAY — private 2-player Ludo & Snakes & Ladders
    Online transport: PeerJS (WebRTC, encrypted device-to-device)
    ============================================================ */
 const $ = id => document.getElementById(id);

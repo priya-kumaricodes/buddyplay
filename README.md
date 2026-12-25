@@ -68,7 +68,7 @@ Vercel as a static website.
 Any static server works, for example:
 
 ```bash
-cd ludo-dare-game
+cd buddyplay
 python3 -m http.server 8000
 # open http://localhost:8000
 ```
@@ -82,7 +82,7 @@ open the link on both phones.
 
 Option A — drag and drop (no CLI):
 
-1. Zip the contents of this `ludo-dare-game` folder
+1. Zip the contents of this `buddyplay` folder
    (`index.html`, `app.js`, `styles.css`, `vendor.js`, `vercel.json`,
    `README.md`, `SECURITY.md`). Do not include `node_modules`.
 2. Go to <https://vercel.com/new> and drag the zip onto the page
@@ -93,7 +93,7 @@ Option A — drag and drop (no CLI):
 Option B — Vercel CLI:
 
 ```bash
-cd ludo-dare-game
+cd buddyplay
 npx vercel          # preview deploy
 npx vercel --prod   # production deploy
 ```

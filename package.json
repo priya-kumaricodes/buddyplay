@@ -1,8 +1,8 @@
 {
-  "name": "play-with-friend",
+  "name": "buddyplay",
   "private": true,
   "version": "2.0.0",
-  "description": "Play with Friend — private 2-player Ludo / Snakes & Ladders (static site, no server)",
+  "description": "BuddyPlay — private 2-player Ludo / Snakes & Ladders (static site, no server)",
   "scripts": {
     "build:vendor": "esbuild vendor-entry.js --bundle --minify --format=iife --outfile=vendor.js"
   },
